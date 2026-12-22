@@ -40,7 +40,7 @@ connection, the same as when the machine is off, so anything that already copes 
 desk-gate checks real session state, so it only works where that state is available. What
 it has been run on, and what it hasn't:
 
-| | |
+| Area | What it needs, and what it has been run on |
 | --- | --- |
 | **Init and session** | systemd with logind. Required. |
 | **Firewall** | nftables (`nft`), and iproute2's `ss` for draining. Required. IPv4 clients only. |
