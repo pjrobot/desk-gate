@@ -1,5 +1,7 @@
 # Changelog
 
+## 0.1.1 (unreleased)
+
 ## 0.1.0 (2026-12-22)
 
 First standalone release, extracted from a private workstation setup where it has gated a
