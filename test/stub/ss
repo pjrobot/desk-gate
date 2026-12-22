@@ -1,0 +1,4 @@
+#!/bin/sh
+# No connections: listing prints nothing, killing (-K) succeeds.
+echo "ss $*" >>"$STUB_LOG/ss"
+exit 0

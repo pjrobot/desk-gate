@@ -1,0 +1,48 @@
+# /etc/desk-gate/desk-gate.conf: sourced by desk-gate as shell, so quote lists.
+# Every setting is optional; the value shown is the built-in default.
+
+# TCP ports to gate, space-separated. 11434 is Ollama's; add any other GPU
+# service the same clients use (llama.cpp's server, a machine-learning worker).
+#DESK_GATE_PORTS="11434"
+
+# Remote clients to gate: IPv4 addresses (not CIDRs), space-separated. Empty
+# gates no remote client. Everyone not listed is never affected.
+# Behind Docker (or Docker-in-Docker) with masquerading, a job reaches this
+# machine from its host's address, so list the host.
+#DESK_GATE_SOURCES=""
+
+# Local users to gate the same way, matched by who owns the socket: for a CI
+# runner on this machine, whose jobs connect from this machine's own address.
+# A user that doesn't exist is skipped; restart desk-gate after creating one.
+#DESK_GATE_USERS=""
+
+# Minutes without input before the session counts as idle.
+#DESK_GATE_IDLE_MINUTES=10
+
+# How often the watcher re-checks. Input and `desk-gate` commands wake it at
+# once, so this bounds only how quickly a lock or unlock is noticed.
+#DESK_GATE_POLL_SECONDS=15
+
+# Block whenever available memory (MemAvailable) is under this floor, even
+# during `desk-gate allow`. After such a block, resume only once it is above
+# the floor plus the margin, so the gate doesn't flap.
+#DESK_GATE_MIN_MEM_AVAILABLE_MIB=8192
+#DESK_GATE_MEM_RESUME_MARGIN_MIB=2048
+
+# Block this long after an amdgpu ring timeout, MES failure or GPU reset in the
+# kernel log; each new event extends it. Takes precedence over `allow`. Other
+# GPUs never trigger it.
+#DESK_GATE_GPU_RESET_COOLDOWN_MINUTES=30
+
+# An allow lasts this many seconds unless the watcher renews it, so a watcher
+# that dies or hangs leaves the clients blocked within this time.
+#DESK_GATE_OPEN_TTL=60
+
+# Once blocked, a connection already open is left this long for its in-flight
+# call to finish, then reset. Only new connections are refused straight away.
+#DESK_GATE_DRAIN_SECONDS=120
+
+# The watcher logs when its verdict changes, and also every this many minutes
+# (verdict, how long it has held, open connections), so a long steady state
+# doesn't rotate out of the journal. 0 turns the heartbeat off.
+#DESK_GATE_HEARTBEAT_MINUTES=60

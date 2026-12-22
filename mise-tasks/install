@@ -1,0 +1,14 @@
+#!/bin/sh
+#MISE description="Install desk-gate, its systemd unit and (if absent) a commented config"
+# Works without mise too: sudo mise-tasks/install. DESTDIR stages the install.
+# The unit's ExecStart paths assume the default PREFIX of /usr/local.
+set -eu
+cd "$(dirname "$0")/.."
+prefix="${PREFIX:-/usr/local}"
+root="${DESTDIR:-}"
+install -d "$root$prefix/bin" "$root/etc/systemd/system" "$root/etc/desk-gate"
+install -m 0755 desk-gate "$root$prefix/bin/desk-gate"
+install -m 0644 systemd/desk-gate.service "$root/etc/systemd/system/desk-gate.service"
+if [ ! -e "$root/etc/desk-gate/desk-gate.conf" ]; then
+    install -m 0644 desk-gate.conf.example "$root/etc/desk-gate/desk-gate.conf"
+fi

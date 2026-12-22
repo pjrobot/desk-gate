@@ -1,0 +1,5 @@
+#!/bin/sh
+# Records each call, and the ruleset it was given on stdin, in $STUB_LOG/nft.
+echo "nft $*" >>"$STUB_LOG/nft"
+if [ "${1:-}" = -f ]; then cat >>"$STUB_LOG/nft"; fi
+exit 0

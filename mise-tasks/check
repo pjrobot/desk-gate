@@ -1,0 +1,6 @@
+#!/bin/sh
+#MISE description="lint, then test"
+set -eu
+cd "$(dirname "$0")/.."
+mise-tasks/lint
+mise-tasks/test

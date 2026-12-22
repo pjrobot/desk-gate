@@ -1,0 +1,40 @@
+name: CI
+
+# The GitHub mirror's copy of .forgejo/workflows/ci.yml, so pull requests and
+# pushes on the public mirror are checked too. Forgejo is the source; keep the
+# two jobs doing the same thing.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desk-gate-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the secret scan reads the whole history
+
+      - name: Install shellcheck, bats and trufflehog
+        run: |
+          scripts/install-ci-tools.sh "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+
+      - name: Lint
+        run: mise-tasks/lint
+
+      - name: Test
+        run: mise-tasks/test
+
+      - name: Scan the history for secrets
+        run: trufflehog git file://. --results=verified,unknown --fail --no-update

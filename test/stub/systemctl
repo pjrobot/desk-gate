@@ -1,0 +1,3 @@
+#!/bin/sh
+# is-active answers with $STUB_ACTIVE (default 0: running).
+exit "${STUB_ACTIVE:-0}"

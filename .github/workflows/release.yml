@@ -1,0 +1,45 @@
+name: Release
+
+# Publishes a GitHub release when a version tag (v0.1.0, ...) arrives on the
+# mirror. The tag is pushed to Forgejo, and the mirror carries it here. The
+# release holds the script and its checksum, which is what the README's install
+# steps download.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install shellcheck, bats and trufflehog
+        run: |
+          scripts/install-ci-tools.sh "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+
+      - name: Check
+        run: mise-tasks/check
+
+      - name: The tag matches the script's version
+        run: test "$(./desk-gate --version)" = "desk-gate ${GITHUB_REF_NAME#v}"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum desk-gate > desk-gate.sha256
+          # The changelog section for this version, without its heading.
+          awk -v v="${GITHUB_REF_NAME#v}" \
+            '/^## / { p = (index($0, "## " v " ") == 1 || $0 == "## " v); next } p' \
+            CHANGELOG.md > notes.md
+          test -s notes.md
+          gh release create "$GITHUB_REF_NAME" desk-gate desk-gate.sha256 \
+            --title "desk-gate $GITHUB_REF_NAME" --notes-file notes.md
