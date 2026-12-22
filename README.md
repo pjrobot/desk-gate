@@ -1,4 +1,15 @@
-# desk-gate
+<p align="center">
+  <img src="assets/icon.png" width="160" alt="">
+</p>
+
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)"
+            srcset="assets/title-dark.svg">
+    <img src="assets/title-light.svg"
+         height="48" alt="desk-gate">
+  </picture>
+</h1>
 
 Keep automated clients off your desktop's GPU while you are using it.
 
