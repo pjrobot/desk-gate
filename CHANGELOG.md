@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-22)
 
 First standalone release, extracted from a private workstation setup where it has gated a
 CI runner and a batch pipeline off a desktop's Ollama since November 2026.
