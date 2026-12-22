@@ -1,0 +1,21 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":dependencyDashboard"],
+  "timezone": "Europe/London",
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 0,
+  "description": [
+    "The dependencies are the tool pins in scripts/install-ci-tools.sh",
+    "(shellcheck, bats, trufflehog) and the actions in the CI workflows."
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Annotated tool pins in the script both CI workflows run.",
+      "managerFilePatterns": ["/^scripts/install-ci-tools\\.sh$/"],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*[A-Z0-9_]+=[\"'](?<currentValue>[^\"']+)[\"']"
+      ]
+    }
+  ]
+}

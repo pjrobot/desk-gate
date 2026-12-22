@@ -1,0 +1,5 @@
+#!/bin/sh
+#MISE description="Run the bats suites in test/"
+set -eu
+cd "$(dirname "$0")/.."
+bats test/

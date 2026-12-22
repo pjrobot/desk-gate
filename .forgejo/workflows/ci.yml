@@ -1,0 +1,41 @@
+name: CI
+
+# One job: shellcheck, the bats suite, then a TruffleHog scan of the whole
+# history. The tools come from
+# scripts/install-ci-tools.sh at pinned versions, shared with the GitHub
+# mirror's .github/workflows/ci.yml. Forgejo ignores .github/ while this
+# directory exists, and GitHub ignores .forgejo/, so each forge runs only its own.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A merge fires `pull_request` and `push` on the same tree; serialise rather
+# than cancel.
+concurrency:
+  group: desk-gate-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: docker
+    timeout-minutes: 10
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+        with:
+          fetch-depth: 0 # the secret scan reads the whole history
+
+      - name: Install shellcheck, bats and trufflehog
+        run: |
+          scripts/install-ci-tools.sh "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+
+      - name: Lint
+        run: mise-tasks/lint
+
+      - name: Test
+        run: mise-tasks/test
+
+      - name: Scan the history for secrets
+        run: trufflehog git file://. --results=verified,unknown --fail --no-update
