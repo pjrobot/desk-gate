@@ -19,6 +19,7 @@ pub mod decide;
 pub mod duration;
 pub mod gpu;
 pub mod memory;
+pub mod migrate;
 pub mod platform;
 pub mod protocol;
 pub mod ruleset;

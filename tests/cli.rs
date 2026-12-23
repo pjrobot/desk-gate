@@ -305,3 +305,179 @@ fn an_override_without_a_daemon_says_so() {
     assert_eq!(output.status.code(), Some(1));
     assert!(stderr(&output).contains("is desk-gate.service running?"));
 }
+
+/// A directory for `migrate-config` to read from and write to.
+fn scratch() -> Desk {
+    Desk::without_a_daemon()
+}
+
+fn mode(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o7777
+}
+
+fn set_mode(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[test]
+fn migrate_config_writes_toml_beside_the_old_file_with_its_mode() {
+    let desk = scratch();
+    let (from, to) = (
+        desk.run.join("desk-gate.conf"),
+        desk.run.join("desk-gate.toml"),
+    );
+    let conf = "# who\nDESK_GATE_SOURCES=\"192.0.2.10 192.0.2.11\"\nDESK_GATE_OPEN_TTL=45\n";
+    std::fs::write(&from, conf).unwrap();
+    set_mode(&from, 0o640);
+    let output = desk.gate(&[
+        "migrate-config",
+        "--from",
+        from.to_str().unwrap(),
+        "--to",
+        to.to_str().unwrap(),
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let toml = std::fs::read_to_string(&to).unwrap();
+    assert!(
+        toml.contains("sources = [\"192.0.2.10\", \"192.0.2.11\"]\nopen_ttl = 45\n"),
+        "{toml}"
+    );
+    assert_eq!(mode(&to), 0o640);
+    assert!(stderr(&output).contains("make sure the daemon's user can read it"));
+    // The old file is untouched.
+    assert_eq!(std::fs::read_to_string(&from).unwrap(), conf);
+    assert_eq!(mode(&from), 0o640);
+}
+
+#[test]
+fn migrate_config_never_widens_the_mode_and_drops_execute_bits() {
+    let desk = scratch();
+    let (from, to) = (desk.run.join("old.conf"), desk.run.join("new.toml"));
+    std::fs::write(&from, "DESK_GATE_OPEN_TTL=45\n").unwrap();
+    for (old, new) in [(0o600, 0o600), (0o755, 0o644), (0o444, 0o444)] {
+        set_mode(&from, old);
+        let _ = std::fs::remove_file(&to);
+        assert!(
+            desk.gate(&[
+                "migrate-config",
+                "--from",
+                from.to_str().unwrap(),
+                "--to",
+                to.to_str().unwrap()
+            ])
+            .status
+            .success()
+        );
+        assert_eq!(mode(&to), new, "from {old:o}");
+    }
+}
+
+#[test]
+fn migrate_config_does_not_overwrite_without_force() {
+    let desk = scratch();
+    let (from, to) = (desk.run.join("old.conf"), desk.run.join("new.toml"));
+    std::fs::write(&from, "DESK_GATE_OPEN_TTL=45\n").unwrap();
+    std::fs::write(&to, "open_ttl = 90\n").unwrap();
+    set_mode(&to, 0o666);
+    let args = [
+        "migrate-config",
+        "--from",
+        from.to_str().unwrap(),
+        "--to",
+        to.to_str().unwrap(),
+    ];
+    let output = desk.gate(&args);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("not overwritten"));
+    assert_eq!(std::fs::read_to_string(&to).unwrap(), "open_ttl = 90\n");
+
+    let forced = desk.gate(&[&args[..], &["--force"]].concat());
+    assert!(forced.status.success(), "{}", stderr(&forced));
+    assert!(
+        std::fs::read_to_string(&to)
+            .unwrap()
+            .contains("open_ttl = 45")
+    );
+    // The replacement takes the old file's mode, not the wider one it replaced.
+    assert_eq!(mode(&to), mode(&from));
+    assert!(!exists(&desk.run.join("new.toml.tmp")));
+}
+
+#[test]
+fn migrate_config_prints_to_stdout_and_reports_what_it_left_out() {
+    let desk = scratch();
+    let from = desk.run.join("old.conf");
+    std::fs::write(&from, "DESK_GATE_RUN=/tmp/x\nDESK_GATE_USERS=ci-runner\n").unwrap();
+    let output = desk.gate(&[
+        "migrate-config",
+        "--from",
+        from.to_str().unwrap(),
+        "--to",
+        "-",
+    ]);
+    assert!(output.status.success());
+    assert!(
+        stdout(&output).ends_with("users = [\"ci-runner\"]"),
+        "{}",
+        stdout(&output)
+    );
+    assert!(
+        stderr(&output).contains("line 1: DESK_GATE_RUN"),
+        "{}",
+        stderr(&output)
+    );
+    assert_eq!(std::fs::read_dir(&desk.run).unwrap().count(), 1);
+}
+
+#[test]
+fn migrate_config_refuses_shell_and_writes_nothing() {
+    let desk = scratch();
+    let (from, to) = (desk.run.join("old.conf"), desk.run.join("new.toml"));
+    // If this were run and not read, it would leave a file behind.
+    let canary = desk.run.join("ran");
+    std::fs::write(
+        &from,
+        format!(
+            "DESK_GATE_PORTS=11434\nDESK_GATE_SOURCES=\"$(touch {})\"\n",
+            canary.display()
+        ),
+    )
+    .unwrap();
+    let output = desk.gate(&[
+        "migrate-config",
+        "--from",
+        from.to_str().unwrap(),
+        "--to",
+        to.to_str().unwrap(),
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("old.conf: line 2: "),
+        "{}",
+        stderr(&output)
+    );
+    assert!(!exists(&to) && !exists(&canary));
+}
+
+#[test]
+fn migrate_config_with_a_missing_file_or_a_bad_flag_fails() {
+    let desk = scratch();
+    let missing = desk.gate(&[
+        "migrate-config",
+        "--from",
+        desk.run.join("absent").to_str().unwrap(),
+        "--to",
+        "-",
+    ]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert_eq!(
+        desk.gate(&["migrate-config", "--frm", "x"]).status.code(),
+        Some(2)
+    );
+    assert_eq!(
+        desk.gate(&["migrate-config", "--to"]).status.code(),
+        Some(2)
+    );
+}

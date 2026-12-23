@@ -1,6 +1,7 @@
 //! The `desk-gate` program on Linux: the commands a person runs, the daemon
 //! and the agent.
 
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -15,6 +16,7 @@ use crate::daemon::{Backends, Daemon, Settings};
 use crate::decide::{Mode, Verdict};
 use crate::duration;
 use crate::gpu;
+use crate::migrate;
 use crate::platform::linux::journal::KernelLog;
 use crate::platform::linux::logind::{self, Logind};
 use crate::platform::linux::nft::NftEnforcer;
@@ -39,6 +41,8 @@ in when it is locked, idle for a while, logged out or switched away.
   desk-gate agent             what desk-gate-agent.service runs, in your session
   desk-gate load | close      (re)load the firewall table blocked | shut the gate
   desk-gate probe [SECONDS]   show what the daemon and the agent would read
+  desk-gate migrate-config [--from CONF] [--to TOML|-] [--force]
+                              write the bash version's desk-gate.conf as TOML
   desk-gate --version
 
 DURATION is a number and a unit, or several: 4hours, 90min, '2 hours 30 min'.
@@ -63,6 +67,9 @@ fn fail(message: impl std::fmt::Display) -> ExitCode {
 
 pub fn main(args: &[String]) -> ExitCode {
     let command = args.first().map_or("status", String::as_str);
+    if command == "migrate-config" {
+        return migrate_config(&args[1..]);
+    }
     match (command, args.len()) {
         ("status", 0 | 1) => status(),
         ("allow", 1 | 2) => set_override(Mode::Allow, args.get(1)),
@@ -198,6 +205,92 @@ fn enforce(step: impl FnOnce(&mut NftEnforcer) -> crate::platform::Result<()>) -
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => fail(e),
     }
+}
+
+/// Where the bash version kept its settings.
+const OLD_CONFIG: &str = "/etc/desk-gate/desk-gate.conf";
+
+/// `migrate-config`: reads the old shell-syntax file as text (it is never
+/// run), and writes the same settings as TOML. The old file is left alone,
+/// an existing new file is not replaced without `--force`, and the new file
+/// gets the old one's permissions, never wider.
+fn migrate_config(args: &[String]) -> ExitCode {
+    let mut from = PathBuf::from(OLD_CONFIG);
+    let mut to = PathBuf::from(config::DEFAULT_PATH);
+    let mut force = false;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match (arg.as_str(), args.len()) {
+            ("--force", _) => force = true,
+            ("--from", 1..) => from = PathBuf::from(args.next().map_or("", String::as_str)),
+            ("--to", 1..) => to = PathBuf::from(args.next().map_or("", String::as_str)),
+            _ => {
+                eprint!("{USAGE}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let (conf, mode) = match std::fs::read_to_string(&from).and_then(|conf| {
+        // Read and write bits only: a config is not a program.
+        Ok((conf, std::fs::metadata(&from)?.permissions().mode() & 0o666))
+    }) {
+        Ok(read) => read,
+        Err(e) => return fail(format!("{}: {e}", from.display())),
+    };
+    let migrated = match migrate::migrate(&conf, &from.display().to_string()) {
+        Ok(migrated) => migrated,
+        Err(e) => return fail(format!("{}: {e}", from.display())),
+    };
+    for note in &migrated.notes {
+        eprintln!("desk-gate: {}: {note}", from.display());
+    }
+    if to.as_os_str() == "-" {
+        print!("{}", migrated.toml);
+        return ExitCode::SUCCESS;
+    }
+    if let Err(e) = write_config(&to, &migrated.toml, mode, force) {
+        return if e.kind() == std::io::ErrorKind::AlreadyExists {
+            fail(format!(
+                "{} exists; not overwritten (--force replaces it)",
+                to.display()
+            ))
+        } else {
+            fail(format!("{}: {e}", to.display()))
+        };
+    }
+    eprintln!(
+        "desk-gate: wrote {} (mode {mode:04o}); {} is left as it was",
+        to.display(),
+        from.display()
+    );
+    if mode & 0o004 == 0 {
+        eprintln!(
+            "desk-gate: {} is not world-readable, as the old file was not: make sure the daemon's user can read it",
+            to.display()
+        );
+    }
+    ExitCode::SUCCESS
+}
+
+fn write_config(to: &std::path::Path, text: &str, mode: u32, force: bool) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let permissions = std::fs::Permissions::from_mode(mode);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).mode(mode);
+    if !force {
+        // Fails if the file is there, in the one step that creates it.
+        let mut file = options.create_new(true).open(to)?;
+        file.set_permissions(permissions)?;
+        return file.write_all(text.as_bytes());
+    }
+    // Replaced whole, by rename, so the daemon never reads half a file.
+    let mut tmp = to.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    let mut file = options.create(true).truncate(true).open(&tmp)?;
+    file.set_permissions(permissions)?;
+    file.write_all(text.as_bytes())?;
+    std::fs::rename(tmp, to)
 }
 
 enum Wake {
