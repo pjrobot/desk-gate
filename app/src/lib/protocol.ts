@@ -1,0 +1,71 @@
+/**
+ * What crosses from the shell to the window, as the shell serialises it. The daemon's own types
+ * (`Status` and what it holds) are Rust, in the desk-gate crate; these describe their JSON.
+ * fixtures/app-state.json is written by the shell's tests and read by the window's, so a field
+ * renamed on one side fails on the other.
+ */
+import type { TrayState } from "./icon-art.ts";
+
+export type Mode = "allow" | "block";
+
+export interface GpuFault {
+  /** Epoch seconds of the fault. */
+  at: number;
+  cooldown_seconds: number;
+}
+
+export interface OverrideStatus {
+  mode: Mode;
+  /** Epoch seconds; absent when it lasts until it is dropped, or a reboot. */
+  until?: number;
+}
+
+/** The daemon's verdict. Field names are the protocol's. */
+export interface Status {
+  verdict: string;
+  /** Epoch seconds since when the verdict has held. */
+  since: number;
+  reason: string;
+  /** The gated addresses and users, space-separated. */
+  clients: string;
+  gpu_fault?: GpuFault;
+  /** Reported by daemons that know how; older ones show an override only in the reason. */
+  override?: OverrideStatus;
+}
+
+export type Cause = "not_running" | "not_permitted" | "failed";
+
+export type Gate =
+  | { kind: "status"; status: Status; statusLine: string; gpuDetail: string | null }
+  | { kind: "refused"; message: string; statusLine: string }
+  | { kind: "unreachable"; cause: Cause; message: string; statusLine: string; socket: string };
+
+export interface Change {
+  /** Epoch seconds at which the app noticed. */
+  at: number;
+  gate: Gate;
+}
+
+export interface AppState {
+  /** Null until the daemon has been asked once. */
+  gate: Gate | null;
+  /** Newest first. */
+  history: Change[];
+  checkedAt: number;
+}
+
+export type Action =
+  { action: "override"; mode: Mode; seconds: number | null } | { action: "auto" };
+
+export interface Outcome {
+  /** Why it was not done, in the daemon's words where it answered. */
+  error: string | null;
+  state: AppState;
+}
+
+export interface AppInfo {
+  version: string;
+  socket: string;
+}
+
+export type { TrayState };
