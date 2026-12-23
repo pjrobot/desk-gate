@@ -345,6 +345,36 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
     }
 }
 
+/// What desk-gate 0.1 (the bash script) and an interrupted write can leave in
+/// the runtime directory, and nothing reads any more.
+const STALE: [&str; 6] = [
+    "pid",
+    "idle",
+    "gpu-reset-source-warned",
+    "state.tmp",
+    "override.tmp",
+    "gpu-reset-last-event.tmp",
+];
+
+/// Removes those files from `run`, saying which. Called once, at start. The
+/// unit keeps the directory across restarts (so an override survives one),
+/// which means an upgrade from 0.1 would otherwise leave its `pid` file there
+/// until the next boot. Only these names are removed, never "everything
+/// else": the directory is whatever `DESK_GATE_RUN` says in tests.
+pub fn tidy(run: &std::path::Path, say: &mut dyn FnMut(&str)) {
+    for name in STALE {
+        let path = run.join(name);
+        match std::fs::remove_file(&path) {
+            Ok(()) => say(&format!(
+                "removed {}, left by an earlier desk-gate",
+                path.display()
+            )),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => say(&format!("warning: can't remove {}: {e}", path.display())),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     //! The watcher tests of the bash version's `test/cli.bats` and
@@ -887,5 +917,27 @@ mod tests {
         );
         rig.tick(NOW + 3615);
         assert_eq!(rig.log().len(), 3);
+    }
+
+    #[test]
+    fn tidy_removes_what_an_earlier_version_left_and_nothing_else() {
+        let run = RunDir::new();
+        for name in ["pid", "idle", "state.tmp", "state", "override", "notes"] {
+            std::fs::write(run.0.join(name), "x\n").unwrap();
+        }
+        let mut said = Vec::new();
+        tidy(&run.0, &mut |line| said.push(line.to_string()));
+        let mut left: Vec<String> = std::fs::read_dir(&run.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["notes", "override", "state"]);
+        assert_eq!(said.len(), 3, "{said:?}");
+        assert!(said.iter().all(|line| line.starts_with("removed ")));
+        // Nothing to do the second time, and nothing said.
+        said.clear();
+        tidy(&run.0, &mut |line| said.push(line.to_string()));
+        assert!(said.is_empty(), "{said:?}");
     }
 }

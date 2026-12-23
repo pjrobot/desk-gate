@@ -767,6 +767,7 @@ fn daemon() -> ExitCode {
             run.display()
         ));
     }
+    crate::daemon::tidy(&run, &mut |line| say(line));
 
     let (wake, woken) = mpsc::channel();
     let kick: Arc<dyn Fn() + Send + Sync> = {
