@@ -1,6 +1,8 @@
 #!/bin/sh
-#MISE description="lint, then test"
+#MISE description="lint, then test: the bash script, then the Rust port"
 set -eu
 cd "$(dirname "$0")/.."
 mise-tasks/lint
 mise-tasks/test
+mise-tasks/lint-rust
+mise-tasks/test-rust
