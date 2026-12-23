@@ -5,9 +5,12 @@ user + network namespace; see there for what it needs.
 It checks what unit tests can't: that nft accepts the ruleset, that the rules
 refuse and reset the right connections and nobody else's, that the gate shuts
 by itself when the daemon is killed, that SOCK_DESTROY cuts connections at the
-drain deadline, and that the daemon tells peers apart by uid.
+drain deadline, that the daemon tells peers apart by uid, that it tells
+systemd it is ready only once the table is loaded, and that a stop arriving in
+the middle of a firewall update is still a clean stop.
 """
 
+import ctypes
 import json
 import os
 import shutil
@@ -34,6 +37,34 @@ def check(what, ok, detail=""):
     print(("ok   " if ok else "FAIL ") + what + (f"  [{detail}]" if detail and not ok else ""), flush=True)
     if not ok:
         failures.append(what)
+
+
+def slow_nft(work):
+    """Puts a stand-in over nft, in this mount namespace only: while
+    `<work>/slow` exists it waits two seconds before doing what it was asked,
+    and says it has started in `<work>/slow-started`. Returns the two paths."""
+    real = os.path.join(work, "nft-real")
+    wrapper = os.path.join(work, "nft-wrapper")
+    slow, started = os.path.join(work, "slow"), os.path.join(work, "slow-started")
+    shutil.copy2(os.path.realpath(NFT), real)
+    # The daemon starts nft with an empty environment: every path is spelt out.
+    with open(wrapper, "w") as f:
+        f.write(f"#!/bin/sh\nif [ -e '{slow}' ]; then : >'{started}'; {shutil.which('sleep')} 2; fi\nexec '{real}' \"$@\"\n")
+    os.chmod(wrapper, 0o755)
+    libc = ctypes.CDLL(None, use_errno=True)
+    MS_BIND = 4096
+    if libc.mount(wrapper.encode(), os.path.realpath(NFT).encode(), None, MS_BIND, None) != 0:
+        raise OSError(ctypes.get_errno(), "can't bind the stand-in over nft")
+    return slow, started
+
+
+def wait_for(path, seconds=5):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if os.path.exists(path):
+            return True
+        time.sleep(0.01)
+    return False
 
 
 def sh(*argv, **kwargs):
@@ -221,7 +252,9 @@ class Gate:
             os.remove(os.path.join(self.run, "state"))
         except FileNotFoundError:
             pass
-        self.process = subprocess.Popen([self.binary, "daemon"], env=self.env, stdout=open(self.log_path, "a"), stderr=subprocess.STDOUT)
+        # Its own process group, so a test can signal the daemon and its
+        # children together, as systemd's default KillMode does.
+        self.process = subprocess.Popen([self.binary, "daemon"], env=self.env, stdout=open(self.log_path, "a"), stderr=subprocess.STDOUT, start_new_session=True)
 
     def state(self):
         try:
@@ -372,6 +405,66 @@ def main():
     check("stopped: an established one keeps its drain time", isinstance(t4, socket.socket) and alive(t4, server.end_of(t4)))
     stopped = gate.cli("status")
     check("status says the watcher is not running", stopped.returncode == 1 and "watcher not running; clients blocked" in stopped.stdout, stopped.stdout)
+
+    print("# readiness: systemd is told once the table is loaded, not before")
+    sh(NFT, "delete", "table", "inet", "desk_gate")
+    notify_path = os.path.join(work, "notify")
+    notify = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    notify.bind(notify_path)
+    notify.settimeout(6)
+    gate.env["NOTIFY_SOCKET"] = notify_path
+    gate.start()
+    try:
+        said = notify.recv(256).decode()
+    except OSError as error:
+        said = repr(error)
+    listed = subprocess.run([NFT, "list", "table", "inet", "desk_gate"], capture_output=True, text=True)
+    check("the daemon says READY=1", said == "READY=1", said)
+    check("ready: the table is loaded", listed.returncode == 0, listed.stderr)
+    check("ready: the first verdict is in the state file", gate.state() != "", gate.state())
+    ready = gate.cli("status")
+    check("ready: the socket answers", ready.returncode == 0, ready.stdout + ready.stderr)
+
+    def stopped_cleanly(how):
+        check(f"{how}: the daemon exits cleanly", gate.process.wait(timeout=10) == 0)
+        check(f"{how}: no failed update is logged", "could not be updated" not in gate.log().split("# mark\n")[-1], gate.log())
+        check(f"{how}: the state file reads 'watcher stopped'", gate.state().startswith("blocked ") and gate.state().endswith(" watcher stopped"), gate.state())
+        opened = subprocess.run([NFT, "list", "set", "inet", "desk_gate", "open"], capture_output=True, text=True)
+        check(f"{how}: the table is there and shut", opened.returncode == 0 and "elements" not in opened.stdout, opened.stdout + opened.stderr)
+        check(f"{how}: a new connection is refused", refused(connect(V4, "127.0.0.1")))
+
+    def mark():
+        with open(gate.log_path, "a") as f:
+            f.write("# mark\n")
+
+    print("# a stop in the middle of a firewall update")
+    slow, started = slow_nft(work)
+    check("allowed, and renewing every second", gate.wait_state("allowed "), gate.state())
+    mark()
+    open(slow, "w").close()
+    check("an update is under way", wait_for(started))
+    # systemd's default: the stop signal goes to every process of the unit.
+    os.killpg(gate.process.pid, signal.SIGTERM)
+    os.remove(slow)
+    try:
+        said = notify.recv(256).decode()
+    except OSError as error:
+        said = repr(error)
+    check("the daemon says STOPPING=1", said == "STOPPING=1", said)
+    stopped_cleanly("signalled with its children")
+
+    gate.start()
+    notify.recv(256)
+    check("restarted: allowed", gate.wait_state("allowed "), gate.state())
+    mark()
+    os.remove(started)
+    open(slow, "w").close()
+    check("an update is under way again", wait_for(started))
+    # The unit's KillMode=mixed: only the daemon itself is signalled.
+    gate.process.send_signal(signal.SIGTERM)
+    stopped_cleanly("signalled alone")
+    os.remove(slow)
+    notify.close()
 
     print("# the daemon's log")
     print(gate.log())

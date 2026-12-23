@@ -51,6 +51,14 @@ only, as before; Windows and macOS are planned.
   the drain time, and once it lapses the rules reset the gated clients' established
   connections, so a daemon killed while open or mid-drain still cuts them. At the deadline
   a live daemon also destroys the sockets over netlink, which replaces `ss -K`.
+- **The unit is `Type=notify`.** The daemon tells systemd it is ready once the table is
+  loaded, blocked, its socket is listening and the first verdict is written. A unit
+  ordered after `desk-gate.service`, or one that `Requires=` it, starts no earlier than
+  that; with 0.1's `Type=simple` plus `ExecStartPre` the table was loaded first too, so
+  this keeps that promise. Units that name `desk-gate.service` need no change.
+- **A stop signals the daemon alone** (`KillMode=mixed`), and it finishes the firewall
+  update it is in before shutting the gate. An `nft` that is killed by a signal anyway is
+  run once more, so a stop is never logged as a failed update.
 - **A lock or an unlock is acted on at once**, from logind's signal. The script noticed
   either at its next poll, up to `poll_seconds` later.
 - **A firewall table removed by another tool is reloaded, blocked, on the next tick**, and

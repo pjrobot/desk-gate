@@ -21,7 +21,7 @@ use crate::migrate;
 use crate::platform::linux::journal::KernelLog;
 use crate::platform::linux::logind::{self, Logind};
 use crate::platform::linux::nft::NftEnforcer;
-use crate::platform::linux::{ProcMeminfo, idle, own_uid};
+use crate::platform::linux::{ProcMeminfo, idle, notify, own_uid};
 use crate::platform::{Enforcer, GpuFaultProbe, MemoryProbe};
 use crate::protocol::{Request, Response};
 use crate::ruleset::Gate;
@@ -860,7 +860,24 @@ fn daemon() -> ExitCode {
     }
 
     let poll = Duration::from_secs(config.poll_seconds);
-    let code = match run_loop(&woken, poll, || daemon.tick(clock::now())) {
+    // systemd is told the daemon is up only after the first decision: the
+    // table is loaded, the socket is listening and the state file is written.
+    // Whatever is ordered after the unit starts no earlier than that.
+    let mut announced = false;
+    let looped = run_loop(&woken, poll, || {
+        daemon.tick(clock::now())?;
+        if !announced {
+            announced = true;
+            if let Err(e) = notify::ready() {
+                say(&format!(
+                    "warning: can't tell the service manager the daemon is ready: {e}"
+                ));
+            }
+        }
+        Ok::<(), crate::platform::BackendError>(())
+    });
+    let _ = notify::stopping();
+    let code = match looped {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => fail(format!(
             "{e}\nStopping; systemd starts the daemon again, and the clients stay blocked meanwhile."

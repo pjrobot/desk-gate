@@ -193,21 +193,18 @@ mod tests {
     //! with an empty environment, so everything it needs is in its text.
 
     use super::*;
-    use crate::control::tests::RunDir;
-    use std::os::unix::fs::PermissionsExt;
+    use crate::control::tests::{RunDir, write_script};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
 
     fn stand_in(dir: &RunDir, body: &str) -> Option<PathBuf> {
         let path = dir.0.join("journalctl");
-        std::fs::write(
+        write_script(
             &path,
-            format!(
+            &format!(
                 "#!/bin/sh\nsleep=/usr/bin/sleep\n[ -x $sleep ] || sleep=/bin/sleep\nfollow=0\ncase \" $* \" in *\" -f \"*) follow=1 ;; esac\n{body}\n"
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         Some(path)
     }
 

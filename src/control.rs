@@ -290,6 +290,30 @@ pub(crate) mod tests {
 
     static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
 
+    /// Writes an executable script for a test to run in place of a program.
+    ///
+    /// The file is written by another process, not by this one. If this
+    /// process held it open for writing, a test on another thread that
+    /// started a child at that moment would pass the open file on to it, and
+    /// running the script would fail with "Text file busy" until that child
+    /// let go.
+    pub(crate) fn write_script(path: &std::path::Path, text: &str) {
+        use std::io::Write as _;
+        let mut writer = std::process::Command::new("/bin/sh")
+            .args(["-c", "cat >\"$1\" && chmod 0755 \"$1\"", "sh"])
+            .arg(path)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        writer
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(text.as_bytes())
+            .unwrap();
+        assert!(writer.wait().unwrap().success());
+    }
+
     /// A private runtime directory, removed when dropped.
     pub(crate) struct RunDir(pub PathBuf);
 

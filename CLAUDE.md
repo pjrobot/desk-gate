@@ -38,8 +38,10 @@ versioned separately.
 
 `mise run test-netns` (`tests/netns/run`) is the only test of what the daemon does to real
 packets. It runs the daemon in an unprivileged user and network namespace, so it needs no
-root and cannot touch the host's firewall, but it does need user namespaces, subordinate
-uids, `nft`, `ip`, `setpriv` and `python3`, which is why it is not part of `check` or CI.
+root and cannot touch the host's firewall, but it does need user and mount namespaces,
+subordinate uids, `nft`, `ip`, `setpriv` and `python3`, which is why it is not part of
+`check` or CI. In its mount namespace it binds a slow stand-in over `nft`, to stop the
+daemon in the middle of an update.
 Run it after any change to `src/ruleset.rs`, `src/daemon.rs`, `src/cli.rs`,
 `src/platform/linux/nft.rs` or `sockdiag.rs`.
 
@@ -143,6 +145,14 @@ when a tag arrives there.
   an empty environment (`nft`, `journalctl`), never through `PATH`. Dependencies must be
   under a licence MIT can ship with; rustables (GPL) is why `nft` is run and not linked.
   `deny.toml` holds both rules, and CI enforces it.
+- **The unit is started when the gate is in place, and stopped without a casualty.** It is
+  `Type=notify`: the daemon sends `READY=1` (`src/platform/linux/notify.rs`, the sd_notify
+  datagram written out, no libsystemd) after the table is loaded, the socket bound and the
+  first tick done, never before. Other units depend on `desk-gate.service` by name and may
+  start it at any time; its name and that promise are an interface. `KillMode=mixed`
+  signals the daemon alone, and `NftEnforcer` runs an `nft` that was killed by a signal
+  once more, so a stop mid-update still ends blocked with `watcher stopped` in the state
+  file and no warning. The namespace suite checks both, each way of being signalled.
 - **`install.sh` does only what it says at its top**: it copies files, and starts, stops,
   enables, creates and removes nothing. It must stay short enough to read before running
   it with sudo. `tests/install.rs` pins the file list, the modes and that no command is run
@@ -170,6 +180,10 @@ when a tag arrives there.
 - `journalctl` and `nft` are started with an empty environment, so a stand-in for one in a
   test gets no variables and no `PATH`: everything it needs goes in its text
   (`src/platform/linux/journal.rs` has the pattern).
+- A test that writes a script and runs it must write it with `write_script`
+  (`src/control.rs` tests), which has another process do the writing. Written by the test
+  itself, the file is open for writing when another test's thread forks, and running it
+  fails now and then with "Text file busy".
 - The musl targets are not in `rust-toolchain.toml`, on purpose: rustup would then fetch
   them on every machine at first use. CI adds them in `scripts/install-rust.sh`.
 - `cargo deny` fetches the advisory database, so it can fail without any change here when

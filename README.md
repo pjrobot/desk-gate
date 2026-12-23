@@ -67,9 +67,9 @@ table is exact about what has been run and what has only been written:
 | **Architecture** | x86_64 and aarch64, as static binaries. The daemon that has run on a desktop was an x86_64 build from a checkout, linked against glibc. **The static x86_64 binary has run only in CI, where the tests run it; the aarch64 binary is built by every CI run and has never been run.** |
 | **Init and session** | systemd with logind. Required. Run on systemd 262, on an Arch-based distribution, where the daemon ran under its hardened unit. Other distributions are untested. |
 | **Firewall** | nftables: the `nft` program, in `/usr/sbin`, `/usr/bin` or `/sbin`. Required. Run with nftables 1.1.7. IPv4 and IPv6 clients. |
-| **Lock detection** | logind's `LockedHint`, which your screen locker must set. Run on **KDE Plasma (KWin) on Wayland**, where locking and unlocking with kscreenlocker opened and shut the gate at once. Other lockers are untested. |
-| **Idle detection** | The agent tries three sources in turn. **Wayland `ext-idle-notify-v1`**: the agent connected through it on KDE Plasma (KWin); a real transition to idle and back has not been observed yet. Other compositors with the protocol (Sway, Hyprland, niri and other wlroots ones) are untested. **GNOME (Mutter's idle monitor)** and **X11 (the XScreenSaver extension)** are implemented and untested. Where no source works, an unlocked session counts as in use, so the gate opens only on lock, logout or switching away. |
-| **Gated clients** | A remote client by address and a local user by socket owner are tested against real nftables and TCP in a network namespace on one machine. **A client on a second machine and a rootless Podman user are untested.** |
+| **Lock detection** | logind's `LockedHint`, which your screen locker must set. Run on **KDE Plasma (KWin) on Wayland**, under the hardened unit: locking allowed and unlocking blocked within about 100 ms of kscreenlocker. Other lockers are untested. |
+| **Idle detection** | The agent tries three sources in turn. **Wayland `ext-idle-notify-v1`**: run on KDE Plasma (KWin), where the gate opened after the idle time (`idle for 10+ min`); the return from idle on the first input has not been observed yet. Other compositors with the protocol (Sway, Hyprland, niri and other wlroots ones) are untested. **GNOME (Mutter's idle monitor)** and **X11 (the XScreenSaver extension)** are implemented and untested. Where no source works, an unlocked session counts as in use, so the gate opens only on lock, logout or switching away. |
+| **Gated clients** | A remote client by address and a local user by socket owner are tested against real nftables and TCP in a network namespace on one machine: refused, let in, and cut after the drain. **On a real desktop, a gated client being let in and cut after the drain, and the `allow` and `block` overrides, have not been observed yet. A client on a second machine and a rootless Podman user are untested.** |
 | **GPU-reset cooldown** | amdgpu only: it matches amdgpu kernel log lines, read with `journalctl`. On other GPUs it never triggers, and everything else works. |
 
 `desk-gate probe` prints what desk-gate can read on your machine (sessions, memory, the
@@ -117,7 +117,15 @@ through the same script.
 
 **Optionally, start the gate before Ollama**, so nothing gets in before the table is
 loaded: copy `/usr/local/share/doc/desk-gate/ollama.service.d/desk-gate.conf` to
-`/etc/systemd/system/ollama.service.d/`.
+`/etc/systemd/system/ollama.service.d/` (the tarball has it as
+`systemd/ollama.service.d/desk-gate.conf`). The same two lines work for any other GPU
+service.
+
+Other units may depend on `desk-gate.service` by name, with `After=`, `Wants=` or
+`Requires=`, and may start it at any time. The unit is `Type=notify`: systemd counts it as
+started only when the daemon reports that the table is loaded, blocked, so whatever is
+ordered after it never runs ahead of the gate. Prefer `Wants=` to `Requires=` unless the
+dependent should be stopped whenever desk-gate is stopped or restarted by hand.
 
 To remove it again, run `sudo ./uninstall.sh` from the same directory. It leaves your
 config and the `desk-gate` user, and says how to remove those.
@@ -203,6 +211,9 @@ the [changelog](CHANGELOG.md). The upgrade replaces the script and its unit in p
    wants it.
 
 Whatever read `/run/desk-gate/state` keeps working: the path and the format are the same.
+So does any unit that names `desk-gate.service` in `After=`, `Wants=` or `Requires=`, such
+as 0.1's Ollama drop-in: the unit keeps its name, so they need no change, and they now wait
+for the table to be loaded and not just for the process to exist.
 
 If you tried the Rust version before this release as `desk-gate-rs`, `install.sh` notices
 and prints how to stop and remove that trial: it shares the firewall table with
@@ -217,6 +228,10 @@ Start with `desk-gate status`, `journalctl -u desk-gate -e` and, for idle,
   long as the table is loaded (`sudo nft list table inet desk_gate`). `systemctl status
   desk-gate` and the journal say why. A config error names the file, the line and the
   setting; `Permission denied` on the config means the `desk-gate` user can't read it.
+- **`systemctl start desk-gate` hangs, then fails with a timeout.** systemd is waiting for
+  the daemon to say it is ready, which it does after loading the table and deciding once.
+  The journal says what it is stuck on. Meanwhile the clients are blocked or the table is
+  not loaded at all: check with `sudo nft list table inet desk_gate`.
 - **`can't load the firewall table`.** `nft` is missing, or the daemon was started by hand
   without `CAP_NET_ADMIN`. Start it through the unit.
 - **The gate never opens on idle.** Is the agent running, in the session at the desk?
