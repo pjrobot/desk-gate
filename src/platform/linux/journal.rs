@@ -32,11 +32,25 @@ pub struct KernelLog {
 
 impl KernelLog {
     pub fn new(cooldown_seconds: u64, on_fault: Arc<dyn Fn() + Send + Sync>) -> Self {
-        let mut log = Self {
-            journalctl: JOURNALCTL_PATHS
+        Self::with_program(
+            JOURNALCTL_PATHS
                 .iter()
                 .map(PathBuf::from)
                 .find(|path| path.is_file()),
+            cooldown_seconds,
+            on_fault,
+        )
+    }
+
+    /// As [`new`](Self::new), reading the log through `journalctl`: the
+    /// tests' way in, with a program that stands in for it.
+    fn with_program(
+        journalctl: Option<PathBuf>,
+        cooldown_seconds: u64,
+        on_fault: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
+        let mut log = Self {
+            journalctl,
             cooldown_seconds,
             newest: Arc::new(Mutex::new(None)),
             on_fault,
@@ -166,5 +180,212 @@ impl Drop for KernelLog {
             let _ = child.kill();
             let _ = child.wait();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The reader against a program that stands in for `journalctl`: the
+    //! cases of the bash version's `test/gpu-reset.bats`, which ran its
+    //! watcher against the same three behaviours.
+    //!
+    //! The stand-in is a shell script written per test. The reader starts it
+    //! with an empty environment, so everything it needs is in its text.
+
+    use super::*;
+    use crate::control::tests::RunDir;
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+
+    fn stand_in(dir: &RunDir, body: &str) -> Option<PathBuf> {
+        let path = dir.0.join("journalctl");
+        std::fs::write(
+            &path,
+            format!(
+                "#!/bin/sh\nsleep=/usr/bin/sleep\n[ -x $sleep ] || sleep=/bin/sleep\nfollow=0\ncase \" $* \" in *\" -f \"*) follow=1 ;; esac\n{body}\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Some(path)
+    }
+
+    fn counted() -> (Arc<AtomicUsize>, Arc<dyn Fn() + Send + Sync>) {
+        let count = Arc::new(AtomicUsize::new(0));
+        let on_fault = {
+            let count = Arc::clone(&count);
+            Arc::new(move || {
+                count.fetch_add(1, Ordering::SeqCst);
+            })
+        };
+        (count, on_fault)
+    }
+
+    /// Asks until `wanted` is the answer, for a few seconds.
+    fn eventually(log: &mut KernelLog, wanted: &Result<Option<f64>>) -> Result<Option<f64>> {
+        let started = Instant::now();
+        loop {
+            let answer = log.last_fault();
+            if answer == *wanted || started.elapsed() > Duration::from_secs(10) {
+                return answer;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    // gpu-reset.bats: "a burst of reset events makes one block, and status
+    // explains it": the newest amdgpu event of the burst is the one kept.
+    #[test]
+    fn a_burst_in_the_live_log_leaves_its_newest_amdgpu_event() {
+        let dir = RunDir::new();
+        let now = clock::now();
+        let program = stand_in(
+            &dir,
+            &format!(
+                "if [ $follow = 1 ]; then
+    echo '{a}.000000 kernel: amdgpu ring gfx timeout'
+    echo '{b}.000000 kernel: amdgpu MES failed'
+    echo '{c}.000000 kernel: amdgpu GPU reset begin'
+    echo '{now}.000000 kernel: amdgpu ring gfx timeout'
+    echo '{now}.000001 kernel: nouveau ring gfx timeout'
+    echo '{later}.000000 kernel: amdgpu: resumed'
+    exec $sleep 60
+fi
+echo '{old}.000000 kernel: amdgpu ring gfx timeout'",
+                a = now - 3,
+                b = now - 2,
+                c = now - 1,
+                later = now + 5,
+                old = now - 5,
+            ),
+        );
+        let (faults, on_fault) = counted();
+        let mut log = KernelLog::with_program(program, 1800, on_fault);
+        assert_eq!(
+            eventually(&mut log, &Ok(Some(now as f64))),
+            Ok(Some(now as f64))
+        );
+        // The daemon was woken for each of the four amdgpu faults, and not
+        // for another driver's line or for an amdgpu line that is no fault.
+        let started = Instant::now();
+        while faults.load(Ordering::SeqCst) < 4 && started.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(faults.load(Ordering::SeqCst), 4);
+    }
+
+    #[test]
+    fn a_fault_from_before_the_daemon_started_is_found_by_looking_back() {
+        let dir = RunDir::new();
+        let now = clock::now();
+        let args = dir.0.join("args");
+        let program = stand_in(
+            &dir,
+            &format!(
+                "if [ $follow = 1 ]; then exec $sleep 60; fi
+echo \"$*\" >'{}'
+echo '{}.500000 kernel: amdgpu 0000:03:00.0: amdgpu: GPU reset begin!'",
+                args.display(),
+                now - 600,
+            ),
+        );
+        let (faults, on_fault) = counted();
+        let mut log = KernelLog::with_program(program, 1800, on_fault);
+        assert_eq!(log.last_fault(), Ok(Some((now - 600) as f64 + 0.5)));
+        // Bounded by the cooldown: an older fault could not matter.
+        let asked = std::fs::read_to_string(args).unwrap();
+        let since: u64 = asked
+            .trim_end()
+            .strip_prefix("-k -o short-unix --since @")
+            .expect(&asked)
+            .parse()
+            .unwrap();
+        assert!((now - 1801..=now - 1799).contains(&since), "{asked}");
+        // Found, not seen happening: nothing to wake for.
+        assert_eq!(faults.load(Ordering::SeqCst), 0);
+    }
+
+    // gpu-reset.bats: "without journald it warns once and honours the
+    // override": every read is an error, which the daemon turns into one
+    // warning (src/daemon.rs).
+    #[test]
+    fn a_journalctl_that_fails_is_an_error_every_time() {
+        let dir = RunDir::new();
+        let (_, on_fault) = counted();
+        let mut log = KernelLog::with_program(
+            stand_in(&dir, "echo 'no journal' >&2\nexit 1"),
+            60,
+            on_fault,
+        );
+        for _ in 0..3 {
+            let error = log.last_fault().unwrap_err();
+            assert!(error.0.starts_with("journalctl: no journal"), "{error}");
+        }
+        let (_, on_fault) = counted();
+        let mut absent = KernelLog::with_program(None, 60, on_fault);
+        assert_eq!(
+            absent.last_fault(),
+            Err(BackendError::new("journalctl not found"))
+        );
+    }
+
+    #[test]
+    fn a_journal_the_daemon_may_not_read_is_an_error_not_an_empty_log() {
+        let dir = RunDir::new();
+        let (_, on_fault) = counted();
+        let mut log = KernelLog::with_program(
+            stand_in(
+                &dir,
+                "if [ $follow = 1 ]; then exec $sleep 60; fi
+echo 'Hint: You are currently not seeing messages from other users and the system.' >&2",
+            ),
+            60,
+            on_fault,
+        );
+        let error = log.last_fault().unwrap_err();
+        assert!(error.0.contains("systemd-journal group"), "{error}");
+    }
+
+    // gpu-reset.bats: "each separate journal outage warns again": a follower
+    // that dies is reported once and started again, each time it dies.
+    #[test]
+    fn a_follower_that_dies_is_an_outage_and_is_started_again() {
+        let dir = RunDir::new();
+        let starts = dir.0.join("starts");
+        let stay = dir.0.join("stay");
+        // The follower exits at once until the test says to stay up.
+        let program = stand_in(
+            &dir,
+            &format!(
+                "[ $follow = 1 ] || exit 0
+echo started >>'{}'
+[ -e '{}' ] || exit 1
+exec $sleep 60",
+                starts.display(),
+                stay.display(),
+            ),
+        );
+        let started = || {
+            std::fs::read_to_string(&starts)
+                .unwrap_or_default()
+                .lines()
+                .count()
+        };
+        let (_, on_fault) = counted();
+        let mut log = KernelLog::with_program(program, 60, on_fault);
+        let outage = Err(BackendError::new("journalctl -k -f had stopped; restarted"));
+        // The first follower dies: one outage, and a second is started,
+        // which dies too: another.
+        assert_eq!(eventually(&mut log, &outage), outage);
+        assert_eq!(eventually(&mut log, &outage), outage);
+        assert!(started() >= 2);
+        // Once it stays up, the outage is over.
+        std::fs::write(&stay, "").unwrap();
+        assert_eq!(eventually(&mut log, &Ok(None)), Ok(None));
+        let before = started();
+        assert_eq!(log.last_fault(), Ok(None));
+        assert_eq!(started(), before);
     }
 }

@@ -146,13 +146,21 @@ where
 /// session starting, ending or changing seat), so the daemon re-reads at once
 /// and doesn't wait for its next poll. Returns only on error; the poll is the
 /// fallback while this is down.
+///
+/// A lock or an unlock arrives as `PropertiesChanged` on the session's
+/// object, with `LockedHint` in it. The rule takes every signal logind sends
+/// and not that one alone: the daemon re-reads everything on any of them, and
+/// a narrower rule would be one more thing to get wrong.
 pub fn watch(changed: &dyn Fn()) -> Result<()> {
     let connection = connect().map_err(|e| BackendError(format!("system bus: {e}")))?;
+    watch_on(&connection, changed)
+}
+
+fn watch_on(connection: &Connection, changed: &dyn Fn()) -> Result<()> {
     let rule = format!("type='signal',sender='{LOGIND}'");
     zbus::block_on(async {
         let mut stream =
-            MessageStream::for_match_rule(rule.as_str(), &connection, NonZeroUsize::new(64))
-                .await?;
+            MessageStream::for_match_rule(rule.as_str(), connection, NonZeroUsize::new(64)).await?;
         while let Some(message) = poll_fn(|cx| Pin::new(&mut stream).poll_next(cx)).await {
             message?;
             changed();
@@ -163,4 +171,123 @@ pub fn watch(changed: &dyn Fn()) -> Result<()> {
     Err(BackendError::new(
         "logind signals: the bus connection closed",
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    //! The watcher against a real message bus: a private `dbus-daemon`, with
+    //! a stand-in that owns logind's name and sends what logind sends when a
+    //! session is locked. Skipped where `dbus-daemon` is not installed.
+
+    use super::*;
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, Command, Stdio};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Instant;
+    use zbus::wire::Variant;
+
+    struct Bus {
+        daemon: Child,
+        address: String,
+    }
+
+    impl Bus {
+        fn start() -> Option<Self> {
+            let mut daemon = Command::new("dbus-daemon")
+                .args(["--session", "--nofork", "--print-address"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .ok()?;
+            let mut address = String::new();
+            BufReader::new(daemon.stdout.take()?)
+                .read_line(&mut address)
+                .ok()?;
+            Some(Self {
+                daemon,
+                address: address.trim().to_string(),
+            })
+        }
+
+        fn connect(&self) -> Connection {
+            zbus::block_on(zbus::connection::Builder::address(self.address.as_str()).build())
+                .unwrap()
+        }
+    }
+
+    impl Drop for Bus {
+        fn drop(&mut self) {
+            let _ = self.daemon.kill();
+            let _ = self.daemon.wait();
+        }
+    }
+
+    /// What logind sends when a session's `LockedHint` changes.
+    fn lock_signal(from: &Connection, locked: bool) {
+        let changed = HashMap::from([("LockedHint", Variant::from(locked))]);
+        zbus::block_on(from.emit_signal(
+            None::<&str>,
+            "/org/freedesktop/login1/session/_32",
+            "org.freedesktop.DBus.Properties",
+            "PropertiesChanged",
+            &(
+                "org.freedesktop.login1.Session",
+                changed,
+                Vec::<&str>::new(),
+            ),
+        ))
+        .unwrap();
+    }
+
+    #[test]
+    fn a_lock_signal_from_logind_wakes_the_watcher_and_other_senders_do_not() {
+        let Some(bus) = Bus::start() else {
+            eprintln!("skipped: dbus-daemon is not installed");
+            return;
+        };
+        let woken = Arc::new(AtomicUsize::new(0));
+        let watcher = bus.connect();
+        std::thread::spawn({
+            let woken = Arc::clone(&woken);
+            move || {
+                let _ = watch_on(&watcher, &|| {
+                    woken.fetch_add(1, Ordering::SeqCst);
+                });
+            }
+        });
+
+        let logind = bus.connect();
+        zbus::block_on(logind.request_name(LOGIND)).unwrap();
+        // The watcher's rule takes a moment to reach the bus: send until one
+        // signal gets through, which also bounds how long a wake may take.
+        let started = Instant::now();
+        while woken.load(Ordering::SeqCst) == 0 {
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "no wake from a LockedHint change"
+            );
+            lock_signal(&logind, true);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+
+        // From here every signal is delivered: an unlock is exactly one wake.
+        let before = woken.load(Ordering::SeqCst);
+        lock_signal(&logind, false);
+        let sent = Instant::now();
+        while woken.load(Ordering::SeqCst) == before {
+            assert!(sent.elapsed() < Duration::from_secs(5), "no wake on unlock");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(woken.load(Ordering::SeqCst), before + 1);
+
+        // The same signal from anyone who is not logind wakes nothing.
+        let stranger = bus.connect();
+        lock_signal(&stranger, true);
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(woken.load(Ordering::SeqCst), before + 1);
+    }
 }
