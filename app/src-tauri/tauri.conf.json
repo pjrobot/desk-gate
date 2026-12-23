@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "desk-gate",
+  "productName": "desk-gate-tray",
   "mainBinaryName": "desk-gate-tray",
   "identifier": "io.github.pjrobot.desk-gate",
   "build": {
