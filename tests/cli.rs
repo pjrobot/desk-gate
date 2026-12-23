@@ -66,6 +66,19 @@ impl GpuFaultProbe for Gpu {
     }
 }
 
+/// Says that a test could not run here, where the test harness does not hide
+/// it: a skipped test otherwise looks the same as a passed one.
+fn skipped(test: &str, why: &str) {
+    use std::io::Write as _;
+    let line = format!("SKIPPED {test}: {why}\n");
+    match std::fs::OpenOptions::new().write(true).open("/dev/stderr") {
+        Ok(mut stderr) => {
+            let _ = stderr.write_all(line.as_bytes());
+        }
+        Err(_) => eprint!("{line}"),
+    }
+}
+
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 /// A runtime directory, with or without a daemon serving it.
@@ -395,7 +408,10 @@ fn the_daemon_run_as_root_refuses_and_touches_nothing() {
     let output = match output {
         Ok(output) if !stderr(&output).contains("unshare") => output,
         _ => {
-            eprintln!("skipped: no unprivileged user namespaces here");
+            skipped(
+                "the_daemon_run_as_root_refuses_and_touches_nothing",
+                "no unprivileged user namespaces here",
+            );
             return;
         }
     };

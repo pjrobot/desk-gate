@@ -1,6 +1,6 @@
 #!/bin/sh
-# Install the pinned shellcheck, bats, trufflehog and cargo-deny into DIR (DIR/bin
-# goes on PATH).
+# Install the pinned shellcheck, trufflehog and cargo-deny into DIR (DIR/bin goes
+# on PATH).
 # Shared by the Forgejo workflow and the GitHub mirror's, so both test against
 # the same versions. Renovate bumps the pins through renovate.json.
 #
@@ -11,8 +11,6 @@ dir="${1:?usage: $0 DIR}"
 
 # renovate: datasource=github-releases depName=koalaman/shellcheck
 SHELLCHECK_VERSION="v0.12.0"
-# renovate: datasource=github-releases depName=bats-core/bats-core
-BATS_VERSION="v1.14.0"
 # renovate: datasource=github-releases depName=trufflesecurity/trufflehog
 TRUFFLEHOG_VERSION="v3.100.2"
 # renovate: datasource=github-releases depName=EmbarkStudios/cargo-deny
@@ -32,10 +30,6 @@ curl -fsSL --retry 3 \
     tar -xJ -C "$tmp"
 install -m 0755 "$tmp/shellcheck-${SHELLCHECK_VERSION}/shellcheck" "$dir/bin/shellcheck"
 curl -fsSL --retry 3 \
-    "https://github.com/bats-core/bats-core/archive/refs/tags/${BATS_VERSION}.tar.gz" |
-    tar -xz -C "$tmp"
-"$tmp/bats-core-${BATS_VERSION#v}/install.sh" "$dir"
-curl -fsSL --retry 3 \
     "https://github.com/trufflesecurity/trufflehog/releases/download/${TRUFFLEHOG_VERSION}/trufflehog_${TRUFFLEHOG_VERSION#v}_linux_amd64.tar.gz" |
     tar -xz -C "$dir/bin" trufflehog
 # cargo-deny publishes a checksum beside each archive: the bare digest.
@@ -48,6 +42,5 @@ tar -xzf "$tmp/$deny.tar.gz" -C "$tmp"
 install -m 0755 "$tmp/$deny/cargo-deny" "$dir/bin/cargo-deny"
 
 "$dir/bin/shellcheck" --version
-"$dir/bin/bats" --version
 "$dir/bin/trufflehog" --version
 "$dir/bin/cargo-deny" --version

@@ -45,7 +45,7 @@ jobs:
             exit 1
           fi
 
-      - name: Install shellcheck, bats, trufflehog and cargo-deny
+      - name: Install shellcheck, trufflehog and cargo-deny
         run: |
           scripts/install-ci-tools.sh "$RUNNER_TEMP/tools"
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"

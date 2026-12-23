@@ -1,9 +1,10 @@
 #!/bin/sh
-#MISE description="shellcheck the script, the stubs, the helper scripts and the bats suites"
+#MISE description="shellcheck the scripts; rustfmt and clippy (warnings are errors) on the crate"
 # CI runs this file directly (.forgejo/ and .github/ workflows), so it needs nothing from mise.
 set -eu
 cd "$(dirname "$0")/.."
-shellcheck -s bash desk-gate test/stub/journalctl test/helper.bash test/*.bats
-shellcheck -s sh test/stub/id test/stub/loginctl test/stub/nft test/stub/ss test/stub/swayidle \
-    test/stub/systemctl scripts/install-ci-tools.sh scripts/install-rust.sh scripts/dist.sh scripts/check-dist.sh \
-    packaging/linux/install.sh packaging/linux/uninstall.sh test/netns/run mise-tasks/*
+shellcheck -s sh scripts/*.sh packaging/linux/install.sh packaging/linux/uninstall.sh \
+    tests/netns/run mise-tasks/*
+shellcheck -s bash packaging/completions/desk-gate.bash
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings

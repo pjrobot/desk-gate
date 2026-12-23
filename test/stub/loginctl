@@ -1,8 +1,0 @@
-#!/bin/sh
-# show-user prints $STUB_SESSION (empty: no graphical session); show-session
-# prints the words of $STUB_PROPS one per line (default: active and unlocked).
-case "$*" in
-    *show-user*) [ -n "${STUB_SESSION-2}" ] && echo "${STUB_SESSION-2}" ;;
-    *show-session*) for prop in ${STUB_PROPS:-Active=yes LockedHint=no}; do echo "$prop"; done ;;
-esac
-exit 0

@@ -1,11 +1,11 @@
 #!/bin/sh
-# Runs the Rust daemon against real nftables, real TCP connections and real
+# Runs the daemon against real nftables, real TCP connections and real
 # netlink, inside an unprivileged user + network namespace: no root, and
 # nothing on the host is touched. Not part of `check`, because it needs
 # unprivileged user namespaces, subordinate uids (/etc/subuid), nft, iproute2,
 # setpriv and python3, which a CI container may not offer.
 #
-# Usage: test/netns/run [path to the desk-gate binary]
+# Usage: tests/netns/run [path to the desk-gate binary]
 set -eu
 cd "$(dirname "$0")/../.."
 bin="${1:-target/debug/desk-gate}"
@@ -15,4 +15,4 @@ bin="$(realpath "$bin")"
 # other uids (the gated user, root) come from the subordinate range.
 exec unshare --user --map-user="$(id -u)" --map-group="$(id -g)" \
     --map-users=auto --map-groups=auto --keep-caps --net \
-    /usr/bin/env python3 test/netns/gate.py "$bin"
+    /usr/bin/env python3 tests/netns/gate.py "$bin"

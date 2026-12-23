@@ -1,3 +1,0 @@
-#!/bin/sh
-# Never reports idle; tests set the idle flag by hand.
-exec sleep 1000

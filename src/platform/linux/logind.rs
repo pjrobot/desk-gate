@@ -244,7 +244,10 @@ mod tests {
     #[test]
     fn a_lock_signal_from_logind_wakes_the_watcher_and_other_senders_do_not() {
         let Some(bus) = Bus::start() else {
-            eprintln!("skipped: dbus-daemon is not installed");
+            crate::skipped(
+                "a_lock_signal_from_logind_wakes_the_watcher_and_other_senders_do_not",
+                "dbus-daemon is not installed",
+            );
             return;
         };
         let woken = Arc::new(AtomicUsize::new(0));

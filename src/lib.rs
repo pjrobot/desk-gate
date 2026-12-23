@@ -33,5 +33,19 @@ pub mod cli;
 #[cfg(target_os = "linux")]
 pub mod server;
 
+/// Says that a test could not run here, where the test harness does not hide
+/// it: a skipped test otherwise looks the same as a passed one.
+#[cfg(test)]
+pub(crate) fn skipped(test: &str, why: &str) {
+    use std::io::Write as _;
+    let line = format!("SKIPPED {test}: {why}\n");
+    match std::fs::OpenOptions::new().write(true).open("/dev/stderr") {
+        Ok(mut stderr) => {
+            let _ = stderr.write_all(line.as_bytes());
+        }
+        Err(_) => eprint!("{line}"),
+    }
+}
+
 /// What `desk-gate --version` prints after the name.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -14,6 +14,19 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// Says that a test could not run here, where the test harness does not hide
+/// it: a skipped test otherwise looks the same as a passed one.
+fn skipped(test: &str, why: &str) {
+    use std::io::Write as _;
+    let line = format!("SKIPPED {test}: {why}\n");
+    match std::fs::OpenOptions::new().write(true).open("/dev/stderr") {
+        Ok(mut stderr) => {
+            let _ = stderr.write_all(line.as_bytes());
+        }
+        Err(_) => eprint!("{line}"),
+    }
+}
+
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 struct Stage {
@@ -635,7 +648,10 @@ fn it_refuses_a_binary_that_is_not_there_and_never_builds_as_root() {
 fn without_destdir_and_without_root_nothing_is_attempted() {
     // As root this would be a real install: only an unprivileged run can ask.
     if desk_gate::platform::linux::own_uid() == 0 {
-        eprintln!("skipped: running as root");
+        skipped(
+            "without_destdir_and_without_root_nothing_is_attempted",
+            "the tests are running as root",
+        );
         return;
     }
     let stage = Stage::new();

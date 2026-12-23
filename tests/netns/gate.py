@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The packet-level test of the Rust daemon. Run by test/netns/run, inside a
+"""The packet-level test of the daemon. Run by tests/netns/run, inside a
 user + network namespace; see there for what it needs.
 
 It checks what unit tests can't: that nft accepts the ruleset, that the rules
