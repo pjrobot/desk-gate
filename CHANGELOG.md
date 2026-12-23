@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **`status` over the socket names the override in force**, with its mode and when it ends,
+  also while the memory floor or the GPU cooldown comes before it. The state file and the
+  reason strings are unchanged.
+- **A tray app** (`app/`, not released) shows the gate's state in the system tray and asks the
+  daemon for overrides. It is a client of the socket, with no privileges of its own; see
+  `docs/tray-app.md`.
+
+## 0.2.0 (unreleased)
 ## 0.2.0-rc.2 (2026-12-24)
 
 - **`status --json` has `desk`**: whether the desk alone would let the clients in

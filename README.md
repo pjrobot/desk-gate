@@ -288,6 +288,9 @@ mise run test-netns   # the daemon against real nftables and TCP, in an unprivil
 The tests need no root and change nothing on the machine. [`CLAUDE.md`](CLAUDE.md) has the
 layout, the invariants and how a release is made.
 
+A tray app, which shows the gate's state and overrides it from the desktop, is in `app/`
+and is not released: see [The tray app](docs/tray-app.md).
+
 ## Licence
 
 [MIT](LICENSE).

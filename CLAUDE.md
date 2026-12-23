@@ -8,6 +8,9 @@ unprivileged `agent` in the person's session that reports idle, and the CLI. Lin
 far; Windows and macOS backends are planned. Release 0.1 was a bash script, retired in 0.2;
 it is in the `v0.1.0` tag, and `migrate-config` still reads its config.
 
+The tray app (`app/`) is a Tauri app that shows the daemon's state and asks it for
+overrides. It is not released. `docs/tray-app.md` says what it is and what has been run.
+
 ## Commands
 
 ```sh
@@ -18,6 +21,11 @@ mise run test-netns   # the daemon against real nftables, in a namespace (see be
 mise run deny         # cargo-deny: advisories, licences, bans, sources (needs cargo-deny)
 mise run test-static  # the tests as a static musl build (needs the musl target)
 mise run dist         # static binaries and release tarballs into target/dist (needs both musl targets)
+mise run check-app       # the tray app: the four below, in order
+mise run lint-app        # its window: Biome, tsc
+mise run test-app        # its Vitest suite, then vite build
+mise run lint-app-shell  # its shell: cargo fmt --check, clippy
+mise run test-app-shell  # its cargo tests
 mise run install      # the program, units, completions and (if absent) config; PREFIX, DESTDIR
 mise run uninstall    # remove that again
 ```
@@ -35,6 +43,14 @@ toolchain, the musl targets). The Forgejo workflow (`.forgejo/`) and the GitHub 
 (`.github/`) both run them, and their steps must stay the same. Only the checkout action
 differs: each forge has its own (`data.forgejo.org/actions/checkout`, `actions/checkout`),
 versioned separately.
+
+The tray app's tasks need more: Node and pnpm (`app/.node-version`, `packageManager` in
+`app/package.json`), and for the shell the development packages of WebKitGTK 4.1 and the tray
+library (`scripts/install-webview-deps.sh`, for Debian and Ubuntu). The shell embeds the built
+window, so `test-app` comes before the two shell tasks. They are not part of `check`, so that
+a release of the daemon does not depend on them. CI runs them in a second job, `app`, in a
+`node` image whose tag is the Node pin: a step fails if the image and `app/.node-version`
+disagree, and Renovate bumps the two together.
 
 `mise run test-netns` (`tests/netns/run`) is the only test of what the daemon does to real
 packets. It runs the daemon in an unprivileged user and network namespace, so it needs no
@@ -83,6 +99,27 @@ Use it to check a desktop or distribution before claiming it in the README.
   `mise run install`, CI and the release all go through it and through that tree's
   `install.sh`, so there is one install route. `scripts/check-dist.sh` checks the result
   as a downloader would use it.
+
+## The tray app's layout
+
+- **`app/src-tauri/` is the shell**, a crate and a Cargo workspace of its own, with its own
+  lockfile, so the webview's dependencies stay out of the daemon's. It depends on the root
+  crate for the protocol types, the status line and the clock. `transport.rs` is the only
+  place that knows how the daemon is reached (a Unix socket; a named pipe on Windows goes
+  there). `gate.rs` and `menu_text.rs` are plain values and words, with the tests. `tray.rs`,
+  `window.rs` and `poller.rs` touch the desktop.
+- **`app/src/` is the window**: Vite, React, TypeScript and Tailwind 4. `lib/backend.ts` is the
+  one module that calls the shell; in a browser it hands over to `lib/backend.mock.ts`.
+  `lib/describe.ts` decides what is shown for a look at the gate, and is pure. Components
+  only lay that out.
+- **`app/fixtures/` is shared by both sides' tests.** `reasons.json` lists every reason the
+  daemon can give and the tray picture for it. `app-state.json` is what the shell sends the
+  window, written by the shell's tests (`DESK_GATE_WRITE_FIXTURES=1 cargo test` rewrites it).
+- **The state icons are pixel art in `app/src/lib/icon-art.ts`.** The window draws them as SVG;
+  `pnpm icons` writes the tray's PNGs, and a test fails when they differ from the art.
+- **`pnpm screenshots`** (`app/scripts/screenshots.ts`) takes every scene in both themes from a
+  headless Chromium over the mocked backend. The pictures in `docs/tray-app/` are made from
+  those by hand; keep them few and small.
 
 ## Releasing
 
@@ -160,6 +197,19 @@ when a tag arrives there.
 - **The daemon removes only named files from its runtime directory** (`STALE` in
   `src/daemon.rs`), never "everything it doesn't know": the directory is whatever
   `DESK_GATE_RUN` says.
+- **(Tray app) A client only.** It never touches the firewall, holds no privileges, and sends
+  the daemon nothing but `status`, `override` and `auto`. Who may override is the daemon's
+  decision; a refusal is shown in the daemon's words.
+- **(Tray app) The protocol's types are not copied.** The shell uses the root crate's. The
+  window's TypeScript describes the JSON, and the shared fixtures fail one side's tests when
+  the other changes it. A new reason in `src/decide.rs` fails the shell's tests until it is
+  in `app/fixtures/reasons.json`, and then the window's until it has words for it.
+- **(Tray app) Every colour, size, corner and gap is a token** in `app/src/styles/tokens.css`.
+  Components use the Tailwind utilities made from them and no raw values, and a colour pair a
+  component uses is listed in `app/src/theme/pairs.ts`; tests check both.
+- **(Tray app) No private packages.** The repo is public, so Biome, TypeScript and the contrast
+  test are configured in `app/` itself, not through a shared config package or a private
+  registry.
 
 ## Gotchas
 
@@ -191,3 +241,11 @@ when a tag arrives there.
 - The release tarballs are named without a version and unpack to a directory with one.
   `scripts/dist.sh` reads the version from `Cargo.toml`, not from the binary, because the
   aarch64 binary can't be run where it is built.
+- (Tray app) `cargo` in `app/src-tauri` fails without `app/dist`: the shell embeds the built
+  window at compile time. A plain `cargo build` there also makes a binary that loads the dev
+  server's address, not the built window; use `pnpm tauri build` (add `--debug --no-bundle`
+  for a quick one).
+- (Tray app) On Linux the tray goes through libayatana-appindicator, which has no tooltip and
+  reports no clicks on the icon: the menu is the whole interface there.
+- (Tray app) Don't open the app's window on a desktop someone is using just to look at a
+  change. `pnpm screenshots` draws every state without one.
