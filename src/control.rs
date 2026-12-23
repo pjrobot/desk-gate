@@ -194,8 +194,14 @@ impl Control {
     }
 
     fn status_response(&self) -> Response {
-        match self.lock().status.clone() {
-            Some(status) => Response::status(status),
+        let inner = self.lock();
+        match inner.status.clone() {
+            // The override as it stands now, which may be newer than the
+            // verdict, and which a safety block's reason does not mention.
+            Some(status) => Response::status(Status {
+                override_: inner.override_.map(Into::into),
+                ..status
+            }),
             None => Response::error(NO_STATE),
         }
     }
@@ -354,6 +360,7 @@ pub(crate) mod tests {
             clients: "192.0.2.10".to_string(),
             gpu_fault: None,
             desk: None,
+            override_: None,
         }
     }
 
@@ -413,6 +420,75 @@ pub(crate) mod tests {
         assert_eq!(
             std::fs::read_to_string(dir.0.join("override")).unwrap(),
             format!("allow {}\n", NOW + 7200)
+        );
+    }
+
+    #[test]
+    fn the_status_names_the_override_even_when_the_reason_does_not() {
+        let dir = RunDir::new();
+        let control = control(&dir);
+        assert_eq!(
+            ask(&control, DESK, Request::Status)
+                .status
+                .unwrap()
+                .override_,
+            None
+        );
+        // A safety rule holds the gate shut whatever the override says.
+        let cooling = |control: &Control| {
+            let view = control.begin_tick(Some(DESK));
+            control.end_tick(view, status("GPU reset cooldown"));
+        };
+        let answer = control
+            .handle(
+                &Request::Override {
+                    mode: Mode::Allow,
+                    seconds: Some(7200),
+                },
+                peer(DESK),
+                NOW,
+                &|| cooling(&control),
+            )
+            .status
+            .unwrap();
+        assert_eq!(answer.reason, "GPU reset cooldown");
+        let expected = Some(crate::protocol::OverrideStatus {
+            mode: Mode::Allow,
+            until: Some(NOW + 7200),
+        });
+        assert_eq!(answer.override_, expected);
+        // Anyone who asks is told, as with the rest of the status.
+        assert_eq!(
+            ask(&control, 4242, Request::Status)
+                .status
+                .unwrap()
+                .override_,
+            expected
+        );
+
+        let answer = control.handle(
+            &Request::Override {
+                mode: Mode::Block,
+                seconds: None,
+            },
+            peer(DESK),
+            NOW,
+            &|| cooling(&control),
+        );
+        assert_eq!(
+            answer.status.unwrap().override_,
+            Some(crate::protocol::OverrideStatus {
+                mode: Mode::Block,
+                until: None,
+            })
+        );
+        ask(&control, DESK, Request::Auto);
+        assert_eq!(
+            ask(&control, DESK, Request::Status)
+                .status
+                .unwrap()
+                .override_,
+            None
         );
     }
 

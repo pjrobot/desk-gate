@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::decide::Mode;
+use crate::decide::{Mode, Override};
 
 /// A request line is at most this long. Longer ones are refused unread.
 pub const MAX_LINE: u64 = 4096;
@@ -85,6 +85,10 @@ pub struct Status {
     /// anyone is there. Absent when the daemon has stopped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desk: Option<DeskStatus>,
+    /// The override in force, if any. It is reported even while a safety
+    /// rule comes before it, when `reason` does not mention it.
+    #[serde(default, rename = "override", skip_serializing_if = "Option::is_none")]
+    pub override_: Option<OverrideStatus>,
 }
 
 /// The desk without overrides, the memory floor or the GPU cooldown.
@@ -95,6 +99,24 @@ pub struct DeskStatus {
     /// The reason it would give, in the state file's words: `session locked`,
     /// `idle for 10+ min`, `session 2 in use` and the rest.
     pub reason: String,
+}
+
+/// An override as `status` reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OverrideStatus {
+    pub mode: Mode,
+    /// Epoch seconds; absent when it lasts until `auto` or a reboot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<u64>,
+}
+
+impl From<Override> for OverrideStatus {
+    fn from(over: Override) -> Self {
+        Self {
+            mode: over.mode,
+            until: (over.expiry != 0).then_some(over.expiry),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -147,6 +169,43 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&Response::error("no")).unwrap(),
             r#"{"ok":false,"error":"no"}"#
+        );
+    }
+
+    #[test]
+    fn a_status_names_the_override_only_when_there_is_one() {
+        let mut status = Status {
+            verdict: "blocked".to_string(),
+            since: 7,
+            reason: "GPU reset cooldown".to_string(),
+            clients: "192.0.2.10".to_string(),
+            gpu_fault: None,
+            desk: None,
+            override_: None,
+        };
+        let plain = serde_json::to_string(&status).unwrap();
+        assert!(!plain.contains("override"));
+        // A status from a daemon that predates the field still reads.
+        assert_eq!(serde_json::from_str::<Status>(&plain).unwrap(), status);
+
+        status.override_ = Some(
+            Override {
+                mode: Mode::Allow,
+                expiry: 1_797_851_520,
+            }
+            .into(),
+        );
+        let line = serde_json::to_string(&status).unwrap();
+        assert!(line.ends_with(r#""override":{"mode":"allow","until":1797851520}}"#));
+        assert_eq!(serde_json::from_str::<Status>(&line).unwrap(), status);
+
+        let forever = OverrideStatus::from(Override {
+            mode: Mode::Block,
+            expiry: 0,
+        });
+        assert_eq!(
+            serde_json::to_string(&forever).unwrap(),
+            r#"{"mode":"block"}"#
         );
     }
 }

@@ -250,6 +250,8 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
                     cooldown_seconds: self.settings.limits.gpu_cooldown_seconds,
                 }),
                 desk: Some(desk_status),
+                // Filled in by the control when it answers `status`.
+                override_: None,
             },
         );
         Ok(())
@@ -287,6 +289,7 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
             clients: self.settings.clients.clone(),
             gpu_fault: None,
             desk: None,
+            override_: None,
         });
         (self.say)(&format!("clients blocked: {STOPPED}"));
     }
