@@ -1,0 +1,12 @@
+#!/bin/sh
+#MISE description="cargo-deny: advisories, licences, banned crates and sources (deny.toml)"
+# CI runs this file directly. It is not part of `check`, because the advisory
+# check fetches the RustSec database: a new advisory fails it without any
+# change here, and `check` should say only what a change did.
+set -eu
+cd "$(dirname "$0")/.."
+if ! cargo deny --version >/dev/null 2>&1; then
+    echo "deny: cargo-deny is not installed (CI installs the version pinned in scripts/install-ci-tools.sh)" >&2
+    exit 1
+fi
+cargo deny check

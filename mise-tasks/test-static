@@ -1,0 +1,7 @@
+#!/bin/sh
+#MISE description="Run the tests as a static musl build, the way the release is built"
+# The CLI and install tests then run the static binary. Needs the musl target
+# of the pinned toolchain (rustup target add x86_64-unknown-linux-musl).
+set -eu
+cd "$(dirname "$0")/.."
+cargo test --locked --target "$(uname -m)-unknown-linux-musl"

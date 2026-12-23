@@ -1,49 +1,92 @@
 name: Release
 
-# Publishes a GitHub release when a version tag (v0.1.0, ...) arrives on the
+# Publishes a GitHub release when a version tag (v0.2.0, ...) arrives on the
 # mirror. The tag is pushed to Forgejo, and the mirror carries it here. The
-# release holds the script and its checksum, which is what the README's install
-# steps download.
+# release holds one tarball for each architecture (a static binary, its
+# units, completions and install.sh) with a SHA-256 file beside each, which
+# is what the README's install steps download, and a signed build provenance
+# attestation for each tarball (`gh attestation verify`).
+#
+# Everything is built and checked by the same tasks CI runs, so a release
+# cannot be made from a tree CI would refuse.
 on:
   push:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: write # create the release
+  id-token: write # the signing certificate for the attestation
+  attestations: write # store the attestation
+  artifact-metadata: write # the attestation's storage record
 
 jobs:
   release:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Install shellcheck, bats and trufflehog
+      # Before anything is built: a tag that names another version, or a
+      # version whose changelog section is missing or still says unreleased,
+      # stops here.
+      - name: The tag matches the crate version and the changelog
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          test "$GITHUB_REF_NAME" = "v$version"
+          # The changelog section for this version, without its heading.
+          awk -v v="$version" \
+            '/^## / { p = (index($0, "## " v " ") == 1 || $0 == "## " v); next } p' \
+            CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          test -s "$RUNNER_TEMP/notes.md"
+          if grep -q "^## $version (unreleased)" CHANGELOG.md; then
+            echo "CHANGELOG.md still says $version is unreleased: give it its date" >&2
+            exit 1
+          fi
+
+      - name: Install shellcheck, bats, trufflehog and cargo-deny
         run: |
           scripts/install-ci-tools.sh "$RUNNER_TEMP/tools"
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
 
-      # The release is still the bash script: its own lint and tests, which
-      # is what `check` was before the Rust port joined it.
-      - name: Check
+      - name: Install the Rust toolchain
         run: |
-          mise-tasks/lint
-          mise-tasks/test
+          scripts/install-rust.sh "$RUNNER_TEMP/rust"
+          echo "$RUNNER_TEMP/rust/cargo/bin" >> "$GITHUB_PATH"
+          echo "RUSTUP_HOME=$RUNNER_TEMP/rust/rustup" >> "$GITHUB_ENV"
+          echo "CARGO_HOME=$RUNNER_TEMP/rust/cargo" >> "$GITHUB_ENV"
 
-      - name: The tag matches the script's version
-        run: test "$(./desk-gate --version)" = "desk-gate ${GITHUB_REF_NAME#v}"
+      - name: Check
+        run: mise-tasks/check
+
+      - name: Check the dependencies
+        run: mise-tasks/deny
+
+      - name: Test the static build
+        run: mise-tasks/test-static
+
+      - name: Build the release tarballs
+        run: mise-tasks/dist
+
+      - name: Check the release tarballs
+        run: scripts/check-dist.sh
+
+      - name: Attest where the tarballs were built
+        uses: actions/attest@v4
+        with:
+          subject-path: target/dist/desk-gate-linux-*.tar.gz
 
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum desk-gate > desk-gate.sha256
-          # The changelog section for this version, without its heading.
-          awk -v v="${GITHUB_REF_NAME#v}" \
-            '/^## / { p = (index($0, "## " v " ") == 1 || $0 == "## " v); next } p' \
-            CHANGELOG.md > notes.md
-          test -s notes.md
-          gh release create "$GITHUB_REF_NAME" desk-gate desk-gate.sha256 \
-            --title "desk-gate $GITHUB_REF_NAME" --notes-file notes.md
+          # A tag with a suffix (v0.2.0-rc.1) is a pre-release, and does not
+          # become what releases/latest points at.
+          prerelease=""
+          case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" \
+            target/dist/desk-gate-linux-*.tar.gz \
+            target/dist/desk-gate-linux-*.tar.gz.sha256 \
+            --title "desk-gate $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" \
+            $prerelease

@@ -1,0 +1,49 @@
+# What cargo-deny holds the dependencies to; `mise run deny` and CI run it.
+# https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+# What is built and shipped. Crates that only other operating systems pull in
+# are not part of desk-gate yet, and are checked when their backend arrives.
+targets = [
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "x86_64-unknown-linux-gnu",
+]
+all-features = true
+
+[advisories]
+# Every RustSec advisory against a crate in Cargo.lock fails the check, and so
+# does a yanked version. An exception goes here with its reason.
+yanked = "deny"
+ignore = []
+
+[licenses]
+# desk-gate is MIT and ships as one static binary, so everything linked into
+# it must allow that: permissive licences only. No copyleft, which is why
+# `nft` is run as a program and not linked through a GPL crate.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.93
+
+[bans]
+# Two versions of one crate is untidy, not unsafe.
+multiple-versions = "warn"
+wildcards = "deny"
+# Crates that bind C libraries desk-gate deliberately does without: the
+# static build depends on there being none.
+deny = [
+    { crate = "openssl-sys", reason = "no C libraries: the release is a static musl binary" },
+    { crate = "libdbus-sys", reason = "no C libraries: zbus speaks D-Bus in Rust" },
+    { crate = "nftnl-sys", reason = "no C libraries: nft is run as a program" },
+    { crate = "mnl-sys", reason = "no C libraries: netlink is spoken in Rust" },
+]
+
+[sources]
+# crates.io only: no git dependencies, no other registries.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

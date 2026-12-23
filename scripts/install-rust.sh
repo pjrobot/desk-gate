@@ -1,6 +1,7 @@
 #!/bin/sh
 # Install rustup into DIR (DIR/rustup, DIR/cargo) at a pinned, checksummed
-# version, and with it the toolchain rust-toolchain.toml names. Shared by the
+# version, and with it the toolchain rust-toolchain.toml names and the two
+# musl targets the release binaries are built for. Shared by the
 # Forgejo workflow and the GitHub mirror's. The caller puts DIR/cargo/bin on
 # PATH and exports RUSTUP_HOME and CARGO_HOME for the steps that follow.
 # Renovate bumps the pin through renovate.json.
@@ -27,7 +28,8 @@ curl -fsSL --retry 3 --retry-max-time 120 -o "$tmp/rustup-init.sha256" "$base/ru
 (cd "$tmp" && sha256sum -c rustup-init.sha256)
 chmod +x "$tmp/rustup-init"
 "$tmp/rustup-init" -y --no-modify-path --profile minimal --default-toolchain "$channel" \
-    --component clippy --component rustfmt
+    --component clippy --component rustfmt \
+    --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
 
 "$CARGO_HOME/bin/cargo" --version
 "$CARGO_HOME/bin/cargo" clippy --version
