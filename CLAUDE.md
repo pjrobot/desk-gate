@@ -22,10 +22,11 @@ mise run deny         # cargo-deny: advisories, licences, bans, sources (needs c
 mise run test-static  # the tests as a static musl build (needs the musl target)
 mise run dist         # static binaries and release tarballs into target/dist (needs both musl targets)
 mise run check-app       # the tray app: the four below, in order
-mise run lint-app        # its window: Biome, tsc
+mise run lint-app        # its window: Biome, tsc, the npm licence check
 mise run test-app        # its Vitest suite, then vite build
 mise run lint-app-shell  # its shell: cargo fmt --check, clippy
 mise run test-app-shell  # its cargo tests
+mise run deny-app        # cargo-deny on its shell (needs cargo-deny)
 mise run install      # the program, units, completions and (if absent) config; PREFIX, DESTDIR
 mise run uninstall    # remove that again
 ```
@@ -50,7 +51,9 @@ library (`scripts/install-webview-deps.sh`, for Debian and Ubuntu). The shell em
 window, so `test-app` comes before the two shell tasks. They are not part of `check`, so that
 a release of the daemon does not depend on them. CI runs them in a second job, `app`, in a
 `node` image whose tag is the Node pin: a step fails if the image and `app/.node-version`
-disagree, and Renovate bumps the two together.
+disagree, and Renovate bumps the two together. The job ends with `mise-tasks/deny-app`
+(cargo-deny, against `app/src-tauri/deny.toml`). It is not part of `check-app`: it fetches
+the advisory database, so it can fail without a change here.
 
 `mise run test-netns` (`tests/netns/run`) is the only test of what the daemon does to real
 packets. It runs the daemon in an unprivileged user and network namespace, so it needs no
@@ -106,8 +109,11 @@ Use it to check a desktop or distribution before claiming it in the README.
   lockfile, so the webview's dependencies stay out of the daemon's. It depends on the root
   crate for the protocol types, the status line and the clock. `transport.rs` is the only
   place that knows how the daemon is reached (a Unix socket; a named pipe on Windows goes
-  there). `gate.rs` and `menu_text.rs` are plain values and words, with the tests. `tray.rs`,
-  `window.rs` and `poller.rs` touch the desktop.
+  there). `gate.rs` and `menu_text.rs` are plain values and words, with the tests. `tray/`,
+  `window.rs` and `poller.rs` touch the desktop. `tray/mod.rs` decides what the tray shows
+  (picture, tooltip, menu rows) and what a choice does; `tray/sni.rs` draws it on Linux as a
+  StatusNotifierItem (ksni) and `tray/native.rs` everywhere else with Tauri's tray. A change
+  to the menu goes in `mod.rs`, never in one backend.
 - **`app/src/` is the window**: Vite, React, TypeScript and Tailwind 4. `lib/backend.ts` is the
   one module that calls the shell; in a browser it hands over to `lib/backend.mock.ts`.
   `lib/describe.ts` decides what is shown for a look at the gate, and is pure. Components
@@ -245,7 +251,11 @@ when a tag arrives there.
   window at compile time. A plain `cargo build` there also makes a binary that loads the dev
   server's address, not the built window; use `pnpm tauri build` (add `--debug --no-bundle`
   for a quick one).
-- (Tray app) On Linux the tray goes through libayatana-appindicator, which has no tooltip and
-  reports no clicks on the icon: the menu is the whole interface there.
+- (Tray app) Tauri's tray on Linux goes through libayatana-appindicator, which has no tooltip
+  and reports no clicks on the icon. That is why Linux has its own backend (`tray/sni.rs`).
+  `tray/native.rs` is still compiled on Linux, so that clippy sees it, but never runs there.
+- (Tray app) A new crate or npm package with a licence not yet listed fails CI. Add the
+  licence to `app/src-tauri/deny.toml` or `app/src/lib/licenses.ts` only if it is permissive,
+  with the name of what needs it.
 - (Tray app) Don't open the app's window on a desktop someone is using just to look at a
   change. `pnpm screenshots` draws every state without one.
