@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+"""The packet-level test of the Rust daemon. Run by test/netns/run, inside a
+user + network namespace; see there for what it needs.
+
+It checks what unit tests can't: that nft accepts the ruleset, that the rules
+refuse and reset the right connections and nobody else's, that the gate shuts
+by itself when the daemon is killed, that SOCK_DESTROY cuts connections at the
+drain deadline, and that the daemon tells peers apart by uid.
+"""
+
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+PORT = 11434
+V4 = "192.0.2.10"
+V6 = "2001:db8::10"
+GATED_UID = 2000
+OTHER_UID = 2001
+POLL, TTL, DRAIN = 1, 3, 4
+
+NFT = shutil.which("nft", path="/usr/sbin:/usr/bin:/sbin") or "nft"
+failures = []
+
+
+def check(what, ok, detail=""):
+    print(("ok   " if ok else "FAIL ") + what + (f"  [{detail}]" if detail and not ok else ""), flush=True)
+    if not ok:
+        failures.append(what)
+
+
+def sh(*argv, **kwargs):
+    return subprocess.run(argv, check=True, capture_output=True, text=True, **kwargs)
+
+
+class Server:
+    """Listens on every address, IPv4 and IPv6, and keeps what it accepts."""
+
+    def __init__(self):
+        self.accepted = []
+        self.listener = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+        self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        self.listener.bind(("::", PORT))
+        self.listener.listen(64)
+        threading.Thread(target=self.accept, daemon=True).start()
+
+    def accept(self):
+        while True:
+            connection, peer = self.listener.accept()
+            self.accepted.append((connection, peer))
+
+    def end_of(self, client):
+        """The server's end of the connection `client` made."""
+        port = client.getsockname()[1]
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            for connection, peer in self.accepted:
+                if peer[1] == port:
+                    return connection
+            time.sleep(0.02)
+        raise AssertionError("the server never accepted that connection")
+
+
+def connect(source, to):
+    """A connection from `source` to the server at `to`, or the error."""
+    family = socket.AF_INET6 if ":" in to else socket.AF_INET
+    client = socket.socket(family, socket.SOCK_STREAM)
+    client.settimeout(3)
+    try:
+        client.bind((source, 0))
+        client.connect((to, PORT))
+        return client
+    except OSError as error:
+        client.close()
+        return error
+
+
+def refused(result):
+    return isinstance(result, ConnectionRefusedError)
+
+
+def alive(a, b):
+    """Whether a byte gets from socket `a` to socket `b`."""
+    try:
+        a.settimeout(2)
+        b.settimeout(2)
+        a.sendall(b"x")
+        return b.recv(1) == b"x"
+    except OSError:
+        return False
+
+
+def dead_without_a_word(sock):
+    """Whether `sock` has been reset although nothing was sent on it."""
+    sock.setblocking(False)
+    try:
+        return sock.recv(1) == b""
+    except BlockingIOError:
+        return False
+    except OSError:
+        return True
+
+
+def dies_on_send(sock):
+    """Whether sending on `sock` gets it reset."""
+    sock.settimeout(2)
+    try:
+        sock.sendall(b"x")
+        time.sleep(0.3)
+        time.sleep(0.3)
+        sock.setblocking(False)
+        return sock.recv(1) == b""
+    except BlockingIOError:
+        return False
+    except OSError:
+        return True
+
+
+AS_USER = r"""
+import json, socket, sys
+mode = sys.argv[1]
+if mode == "ask":
+    s = socket.socket(socket.AF_UNIX)
+    s.connect("desk-gate.sock")
+    s.sendall((sys.argv[2] + "\n").encode())
+    print(s.makefile().readline().strip(), flush=True)
+else:
+    s = socket.socket()
+    s.settimeout(3)
+    try:
+        s.connect(("127.0.0.1", int(sys.argv[2])))
+    except OSError as e:
+        print(type(e).__name__, flush=True)
+        sys.exit()
+    print("connected", flush=True)
+    for line in sys.stdin:
+        try:
+            if line.strip() == "send":
+                s.sendall(b"x"); __import__("time").sleep(0.3); s.sendall(b"x")
+                __import__("time").sleep(0.3)
+            if True:
+                s.setblocking(False)
+                try:
+                    print("dead" if s.recv(1) == b"" else "alive", flush=True)
+                except BlockingIOError:
+                    print("alive", flush=True)
+                s.settimeout(3)
+        except OSError:
+            print("dead", flush=True)
+"""
+
+
+def as_user(uid, *argv, cwd=None):
+    return subprocess.Popen(
+        ["setpriv", f"--reuid={uid}", f"--regid={uid}", "--clear-groups", "/usr/bin/env", "python3", "-c", AS_USER, *argv],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        cwd=cwd,
+    )
+
+
+def user_connect(uid):
+    """(process, first line): a held connection from `uid`, or why not."""
+    process = as_user(uid, "connect", str(PORT))
+    return process, process.stdout.readline().strip()
+
+
+def user_says(process, command):
+    process.stdin.write(command + "\n")
+    process.stdin.flush()
+    return process.stdout.readline().strip()
+
+
+def ask_as(uid, run, request):
+    process = as_user(uid, "ask", json.dumps(request), cwd=run)
+    out, _ = process.communicate(timeout=10)
+    return json.loads(out)
+
+
+class Gate:
+    def __init__(self, binary, work):
+        self.binary = binary
+        self.run = os.path.join(work, "run")
+        self.meminfo = os.path.join(work, "meminfo")
+        self.log_path = os.path.join(work, "daemon.log")
+        config = os.path.join(work, "desk-gate.toml")
+        os.mkdir(self.run)
+        os.chmod(self.run, 0o755)
+        with open(config, "w") as f:
+            f.write(
+                f'ports = [{PORT}]\nsources = ["{V4}", "{V6}"]\nusers = ["{GATED_UID}"]\n'
+                f"poll_seconds = {POLL}\nopen_ttl = {TTL}\ndrain_seconds = {DRAIN}\n"
+                # The real kernel log is read; a real fault must not decide this test.
+                "gpu_reset_cooldown_minutes = 0\nheartbeat_minutes = 0\n"
+                "min_mem_available_mib = 1000\nmem_resume_margin_mib = 0\n"
+            )
+        self.env = dict(os.environ, DESK_GATE_RUN=self.run, DESK_GATE_CONFIG=config, DESK_GATE_MEMINFO=self.meminfo)
+        self.memory(True)
+        self.process = None
+
+    def memory(self, plenty):
+        with open(self.meminfo + ".tmp", "w") as f:
+            f.write(f"MemAvailable: {4096000 if plenty else 1024} kB\n")
+        os.rename(self.meminfo + ".tmp", self.meminfo)
+
+    def cli(self, *argv):
+        return subprocess.run([self.binary, *argv], env=self.env, capture_output=True, text=True)
+
+    def start(self):
+        # So that waiting for a state waits for this daemon's, not the last one's.
+        try:
+            os.remove(os.path.join(self.run, "state"))
+        except FileNotFoundError:
+            pass
+        self.process = subprocess.Popen([self.binary, "daemon"], env=self.env, stdout=open(self.log_path, "a"), stderr=subprocess.STDOUT)
+
+    def state(self):
+        try:
+            with open(os.path.join(self.run, "state")) as f:
+                return f.read().strip()
+        except OSError:
+            return ""
+
+    def wait_state(self, prefix, seconds=6):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if self.state().startswith(prefix):
+                return True
+            time.sleep(0.05)
+        return False
+
+    def log(self):
+        with open(self.log_path) as f:
+            return f.read()
+
+
+def main():
+    binary = sys.argv[1]
+    sh("ip", "link", "set", "lo", "up")
+    sh("ip", "addr", "add", f"{V4}/32", "dev", "lo")
+    sh("ip", "-6", "addr", "add", f"{V6}/128", "dev", "lo", "nodad")
+    work = tempfile.mkdtemp(prefix="desk-gate-netns.")
+    gate = Gate(binary, work)
+    server = Server()
+
+    print("# the table, loaded blocked (no daemon yet)")
+    loaded = gate.cli("load")
+    check("nft accepts the ruleset", loaded.returncode == 0, loaded.stderr)
+    check("a second load replaces the table", gate.cli("load").returncode == 0)
+    check("a gated IPv4 address is refused", refused(connect(V4, "127.0.0.1")))
+    check("a gated IPv6 address is refused", refused(connect(V6, "::1")))
+    process, said = user_connect(GATED_UID)
+    check("a gated user is refused", said == "ConnectionRefusedError", said)
+    local = connect("127.0.0.1", "127.0.0.1")
+    check("an address that isn't gated connects", isinstance(local, socket.socket), str(local))
+    local6 = connect("::1", "::1")
+    check("an IPv6 address that isn't gated connects", isinstance(local6, socket.socket), str(local6))
+    other, said = user_connect(OTHER_UID)
+    check("a user that isn't gated connects", said == "connected", said)
+    refused_root = subprocess.run(
+        ["setpriv", "--reuid=0", "--regid=0", "--clear-groups", "/usr/bin/env", "python3", "-c",
+         "import os,sys; os.execve(sys.argv[1], [sys.argv[1], 'daemon'], os.environ)", binary],
+        env=gate.env, capture_output=True, text=True)
+    # Root in the namespace may not be able to read the binary under a private
+    # home directory; then this says nothing either way.
+    if "Permission denied" in refused_root.stderr:
+        print("skip the daemon refuses to run as root (the binary is not readable by other users here)")
+    else:
+        check("the daemon refuses to run as root", refused_root.returncode == 1 and "not root" in refused_root.stderr, refused_root.stderr)
+
+    print("# the daemon, allowing")
+    with open(os.path.join(gate.run, "override"), "w") as f:
+        f.write("allow 0\n")
+    gate.start()
+    check("the daemon starts and allows on the override", gate.wait_state("allowed "), gate.state() + gate.log())
+    check("the state file reads 'allowed <since> override'", gate.state().split(" ", 2)[2:] == ["override"], gate.state())
+    status = gate.cli("status")
+    check("status reports it", status.returncode == 0 and "allowed since" in status.stdout and status.stdout.rstrip().endswith("- override"), status.stdout + status.stderr)
+    c4 = connect(V4, "127.0.0.1")
+    c6 = connect(V6, "::1")
+    cu, said = user_connect(GATED_UID)
+    check("open: the gated IPv4 address connects", isinstance(c4, socket.socket), str(c4))
+    check("open: the gated IPv6 address connects", isinstance(c6, socket.socket), str(c6))
+    check("open: the gated user connects", said == "connected", said)
+    s4, s6 = server.end_of(c4), server.end_of(c6)
+    time.sleep(TTL + 1.5)
+    check("open: still open after the allow would have expired (it is renewed)", isinstance(connect(V4, "127.0.0.1"), socket.socket))
+
+    print("# who may steer the daemon (SO_PEERCRED)")
+    answer = ask_as(GATED_UID, gate.run, {"cmd": "override", "mode": "allow"})
+    check("a gated user may not override", answer["ok"] is False and "gated user" in answer["error"], str(answer))
+    answer = ask_as(GATED_UID, gate.run, {"cmd": "idle", "idle": True})
+    check("a gated user's idle report is refused", answer["ok"] is False, str(answer))
+    answer = ask_as(OTHER_UID, gate.run, {"cmd": "auto"})
+    check("a user who is not at the desk may not override", answer["ok"] is False and "user at the desk" in answer["error"], str(answer))
+    answer = ask_as(OTHER_UID, gate.run, {"cmd": "idle", "idle": True})
+    check("their idle report is refused too", answer["ok"] is False, str(answer))
+    answer = ask_as(GATED_UID, gate.run, {"cmd": "status"})
+    check("anyone may ask for the status", answer["ok"] is True and answer["status"]["verdict"] == "allowed", str(answer))
+    answer = ask_as(0, gate.run, {"cmd": "override", "mode": "allow"})
+    check("root may override", answer["ok"] is True, str(answer))
+
+    print("# a block: refused at once, cut after the drain")
+    gate.memory(False)
+    check("low memory blocks despite the allow override", gate.wait_state("blocked "), gate.state())
+    blocked_at = time.monotonic()
+    check("the reason is the memory floor", gate.state().endswith("available memory below 1000 MiB"), gate.state())
+    check("blocked: a new connection from the gated IPv4 address is refused", refused(connect(V4, "127.0.0.1")))
+    check("blocked: a new connection from the gated IPv6 address is refused", refused(connect(V6, "::1")))
+    check("blocked: a new connection from the gated user is refused", user_connect(GATED_UID)[1] == "ConnectionRefusedError")
+    check("draining: the established IPv4 connection still works", alive(c4, s4) and alive(s4, c4))
+    check("draining: the established IPv6 connection still works", alive(c6, s6) and alive(s6, c6))
+    check("draining: the gated user's established connection still works", user_says(cu, "peek") == "alive")
+    time.sleep(max(0, blocked_at + DRAIN + POLL + 1.5 - time.monotonic()))
+    check("after the drain the IPv4 connection is destroyed, client end, unprompted", dead_without_a_word(c4))
+    check("after the drain the IPv4 connection is destroyed, server end, unprompted", dead_without_a_word(s4))
+    check("after the drain the IPv6 connection is destroyed, both ends", dead_without_a_word(c6) and dead_without_a_word(s6))
+    check("after the drain the gated user's connection is destroyed", user_says(cu, "peek") == "dead")
+    check("nobody else's connection was touched", alive(local, server.end_of(local)) and alive(local6, server.end_of(local6)) and user_says(other, "send") == "alive")
+    check("the daemon found nothing left open", "connection(s) open to the gated ports" not in gate.log(), gate.log())
+
+    print("# fail closed: the daemon is killed while open")
+    gate.memory(True)
+    check("memory back: allowed again", gate.wait_state("allowed "), gate.state())
+    time.sleep(POLL + 0.5)  # one more renewal, so the timings below start from a known point
+    k4 = connect(V4, "127.0.0.1")
+    k6 = connect(V6, "::1")
+    ku, said = user_connect(GATED_UID)
+    check("open again: all three connect", isinstance(k4, socket.socket) and isinstance(k6, socket.socket) and said == "connected")
+    ks4, ks6 = server.end_of(k4), server.end_of(k6)
+    gate.process.send_signal(signal.SIGKILL)
+    gate.process.wait()
+    killed_at = time.monotonic()
+    check("just killed: still open (the allow has not expired yet)", isinstance(connect(V4, "127.0.0.1"), socket.socket))
+    time.sleep(max(0, killed_at + TTL + 0.5 - time.monotonic()))
+    check("allow expired: the gated IPv4 address is refused, with no daemon", refused(connect(V4, "127.0.0.1")))
+    check("allow expired: the gated IPv6 address is refused", refused(connect(V6, "::1")))
+    check("allow expired: the gated user is refused", user_connect(GATED_UID)[1] == "ConnectionRefusedError")
+    check("allow expired: established connections are still draining", alive(k4, ks4) and alive(ks6, k6) and user_says(ku, "peek") == "alive")
+    time.sleep(max(0, killed_at + TTL + DRAIN + 1 - time.monotonic()))
+    check("drain expired: nothing was destroyed (there is no daemon to do it)", not dead_without_a_word(k4) and not dead_without_a_word(ks6))
+    check("drain expired: the IPv4 client is reset when it sends", dies_on_send(k4))
+    check("drain expired: the server is reset when it sends to the IPv6 client", dies_on_send(ks6))
+    check("drain expired: the gated user is reset when it sends", user_says(ku, "send") == "dead")
+    check("still nobody else's connection was touched", alive(local, server.end_of(local)) and alive(server.end_of(local6), local6) and user_says(other, "send") == "alive")
+    check("ExecStopPost's `close` works on the table", gate.cli("close").returncode == 0)
+
+    print("# the table is removed from under the daemon")
+    gate.start()
+    check("restarted: allowed", gate.wait_state("allowed "), gate.state())
+    sh(NFT, "delete", "table", "inet", "desk_gate")
+    time.sleep(POLL * 2 + 0.5)
+    listed = subprocess.run([NFT, "list", "table", "inet", "desk_gate"], capture_output=True, text=True)
+    check("the daemon reloads the table", listed.returncode == 0 and "reloading it blocked" in gate.log(), gate.log())
+    check("and opens it again", "tcp timeout" in listed.stdout and isinstance(connect(V4, "127.0.0.1"), socket.socket), listed.stdout)
+
+    print("# stopping")
+    t4 = connect(V4, "127.0.0.1")
+    gate.process.send_signal(signal.SIGTERM)
+    check("the daemon exits cleanly on SIGTERM", gate.process.wait(timeout=5) == 0)
+    check("the state file reads 'blocked <since> watcher stopped'", gate.state().startswith("blocked ") and gate.state().endswith(" watcher stopped"), gate.state())
+    check("stopped: a new connection is refused at once", refused(connect(V4, "127.0.0.1")))
+    check("stopped: an established one keeps its drain time", isinstance(t4, socket.socket) and alive(t4, server.end_of(t4)))
+    stopped = gate.cli("status")
+    check("status says the watcher is not running", stopped.returncode == 1 and "watcher not running; clients blocked" in stopped.stdout, stopped.stdout)
+
+    print("# the daemon's log")
+    print(gate.log())
+    shutil.rmtree(work, ignore_errors=True)
+    if failures:
+        print(f"{len(failures)} FAILED:")
+        for failure in failures:
+            print("  " + failure)
+        sys.exit(1)
+    print("all passed")
+
+
+main()
