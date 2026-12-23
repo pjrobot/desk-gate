@@ -1,6 +1,7 @@
 //! The `desk-gate` program on Linux: the commands a person runs, the daemon
 //! and the agent.
 
+use std::fmt::Write as _;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -11,7 +12,7 @@ use std::time::Duration;
 use crate::agent::{self, Ended};
 use crate::clock::{self, LocalTime, SystemZone};
 use crate::config::{self, Config};
-use crate::control::Control;
+use crate::control::{self, Control};
 use crate::daemon::{Backends, Daemon, Settings};
 use crate::decide::{Mode, Verdict};
 use crate::duration;
@@ -28,26 +29,232 @@ use crate::server::{self, Client};
 use crate::session;
 use crate::state::{NOT_RUNNING, State};
 
-pub const USAGE: &str = "\
+/// One command: its name, its arguments, one line for the list, and the rest
+/// of what `desk-gate help NAME` prints.
+pub struct CommandHelp {
+    pub name: &'static str,
+    pub args: &'static str,
+    pub summary: &'static str,
+    pub detail: &'static str,
+}
+
+/// Every command, in the order `desk-gate help` lists them. The shell
+/// completions are checked against this table.
+pub const COMMANDS: &[CommandHelp] = &[
+    CommandHelp {
+        name: "status",
+        args: "[--json]",
+        summary: "one line: allowed or blocked, since when, and why",
+        detail: "\
+Asks the daemon for its verdict and prints it:
+
+  desk-gate: clients (192.0.2.20) blocked since Mon 09:12 - session 2 in use
+
+During a GPU-reset cooldown a second line says when the fault was and when
+the cooldown ends. With --json the same is printed as one JSON object:
+\"running\", and when it is true \"verdict\" (allowed or blocked), \"since\"
+(epoch seconds), \"reason\", \"clients\" and, during a cooldown, \"gpu_fault\".
+
+Anyone on the machine may ask. It is what `desk-gate` alone runs.
+
+Exit status: 0 with a verdict; 1 if the daemon is not running or did not
+answer (the clients are then blocked, as long as the table is loaded).
+",
+    },
+    CommandHelp {
+        name: "allow",
+        args: "[DURATION]",
+        summary: "let the clients in now, even while the desk is in use",
+        detail: "\
+Sets an override and prints the new status. DURATION is a number and a unit,
+or several: 4hours, 90min, '2 hours 30 min', 45s, 1day. With none, the
+override lasts until `desk-gate auto` or a reboot.
+
+It never gets past the memory floor or the GPU-reset cooldown. Only the user
+logged in at the desk, or root, may set one, and never a gated user.
+",
+    },
+    CommandHelp {
+        name: "block",
+        args: "[DURATION]",
+        summary: "keep the clients out, even when idle or locked",
+        detail: "\
+Sets an override and prints the new status. DURATION is a number and a unit,
+or several: 4hours, 90min, '2 hours 30 min', 45s, 1day. With none, the
+override lasts until `desk-gate auto` or a reboot.
+
+Only the user logged in at the desk, or root, may set one, and never a gated
+user.
+",
+    },
+    CommandHelp {
+        name: "auto",
+        args: "",
+        summary: "drop the override: the desk decides again",
+        detail: "\
+Removes an `allow` or `block` override and prints the new status. Only the
+user logged in at the desk, or root, may do it.
+",
+    },
+    CommandHelp {
+        name: "daemon",
+        args: "",
+        summary: "decide and enforce; what desk-gate.service runs",
+        detail: "\
+Loads the firewall table with the clients blocked, then decides on every
+change (a lock, an unlock, an idle report, a command) and every poll_seconds,
+and opens or shuts the gate. It reads /etc/desk-gate/desk-gate.toml once, at
+start: restart it after changing the file.
+
+Run it from desk-gate.service, not by hand: it needs CAP_NET_ADMIN and its
+own unprivileged user, and it refuses to run as root.
+",
+    },
+    CommandHelp {
+        name: "agent",
+        args: "",
+        summary: "report idle to the daemon; what desk-gate-agent.service runs",
+        detail: "\
+Runs in your graphical session and tells the daemon when there has been no
+input for idle_minutes. It tries the Wayland ext-idle-notify-v1 protocol,
+then GNOME's Mutter idle monitor, then X11's XScreenSaver extension. Without
+an agent, an unlocked session always counts as in use.
+
+Run it from the user unit: systemctl --user enable --now desk-gate-agent
+",
+    },
+    CommandHelp {
+        name: "load",
+        args: "",
+        summary: "(re)load the firewall table, with the clients blocked",
+        detail: "\
+Replaces the table `inet desk_gate` with a fresh one in which nobody is let
+in. The daemon does this itself at start; this is for putting things right by
+hand. Needs CAP_NET_ADMIN: run it with sudo.
+",
+    },
+    CommandHelp {
+        name: "close",
+        args: "",
+        summary: "shut the gate now; what the unit runs after the daemon stops",
+        detail: "\
+Refuses new connections from the gated clients at once, and leaves their
+established ones drain_seconds before they are reset. A running daemon opens
+the gate again on its next tick if the desk is free: use `desk-gate block` to
+keep it shut. Needs CAP_NET_ADMIN: run it with sudo.
+",
+    },
+    CommandHelp {
+        name: "probe",
+        args: "[SECONDS]",
+        summary: "show what desk-gate can read on this machine; changes nothing",
+        detail: "\
+Prints the configuration, available memory, the login sessions and which one
+counts as the desk, and whether the kernel log can be read. With SECONDS, and
+run inside a graphical session, it also opens the idle source with that
+threshold and prints its reports for three times as long: stop touching the
+keyboard and pointer to see `idle`.
+
+Use it to check a desktop or distribution before relying on the gate there.
+",
+    },
+    CommandHelp {
+        name: "migrate-config",
+        args: "[--from CONF] [--to TOML|-] [--force]",
+        summary: "write desk-gate 0.1's desk-gate.conf as desk-gate.toml",
+        detail: "\
+Reads /etc/desk-gate/desk-gate.conf (or CONF) as text, never running it, and
+writes the same settings to /etc/desk-gate/desk-gate.toml (or TOML; `-`
+prints them and writes nothing).
+
+Only plain assignments are understood. A value the old file computed
+($(...), $VAR, backticks) stops it with the line number: work out the value
+and write it in the new file by hand. An existing file is not replaced
+without --force. The old file is left in place, and the new one gets its
+permissions, never wider ones.
+",
+    },
+    CommandHelp {
+        name: "completions",
+        args: "bash|zsh|fish",
+        summary: "print the completion script for a shell",
+        detail: "\
+Prints the script on standard output. The release tarball's install.sh puts
+all three where each shell looks, so this is for other layouts, for example:
+
+  desk-gate completions fish > ~/.config/fish/completions/desk-gate.fish
+",
+    },
+    CommandHelp {
+        name: "help",
+        args: "[COMMAND]",
+        summary: "this list, or one command in full",
+        detail: "\
+`desk-gate COMMAND --help` prints the same as `desk-gate help COMMAND`.
+",
+    },
+    CommandHelp {
+        name: "version",
+        args: "",
+        summary: "print the version (also --version)",
+        detail: "",
+    },
+];
+
+/// What `desk-gate help` prints.
+pub fn usage() -> String {
+    let mut text = String::from(
+        "\
 desk-gate: keep automated clients (a CI runner, a batch pipeline) off this
 machine's GPU services while someone is using the desktop, and let them back
 in when it is locked, idle for a while, logged out or switched away.
 
-  desk-gate status            one line: allowed/blocked, and why
-  desk-gate allow [DURATION]  let the clients in now, even at the desk
-  desk-gate block [DURATION]  keep them out, even when idle or locked
-  desk-gate auto              drop the override
-  desk-gate daemon            what desk-gate.service runs
-  desk-gate agent             what desk-gate-agent.service runs, in your session
-  desk-gate load | close      (re)load the firewall table blocked | shut the gate
-  desk-gate probe [SECONDS]   show what the daemon and the agent would read
-  desk-gate migrate-config [--from CONF] [--to TOML|-] [--force]
-                              write the bash version's desk-gate.conf as TOML
-  desk-gate --version
+Usage: desk-gate [COMMAND]        (with no command: status)
 
+",
+    );
+    for command in COMMANDS {
+        let _ = writeln!(text, "  {:<15} {}", command.name, command.summary);
+    }
+    text.push_str(
+        "
+`desk-gate help COMMAND` says more about one command.
 DURATION is a number and a unit, or several: 4hours, 90min, '2 hours 30 min'.
-With none, the override lasts until `auto` or a reboot.
-";
+
+Files: /etc/desk-gate/desk-gate.toml (settings; see desk-gate.toml.example)
+       /run/desk-gate/state          (the verdict, for other tools to read)
+Logs:  journalctl -u desk-gate       journalctl --user -u desk-gate-agent
+Exit status: 0 done; 1 failed, with the reason on standard error; 2 not a
+command line desk-gate understands.
+",
+    );
+    text
+}
+
+fn command_help(command: &CommandHelp) -> String {
+    let mut text = format!("Usage: desk-gate {}", command.name);
+    if !command.args.is_empty() {
+        text.push(' ');
+        text.push_str(command.args);
+    }
+    let _ = write!(text, "\n\n{}.\n", capitalised(command.summary));
+    if !command.detail.is_empty() {
+        text.push('\n');
+        text.push_str(command.detail);
+    }
+    text
+}
+
+fn capitalised(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+fn find(name: &str) -> Option<&'static CommandHelp> {
+    COMMANDS.iter().find(|command| command.name == name)
+}
 
 /// The runtime directory. `DESK_GATE_RUN` is for tests only: the systemd
 /// unit creates the real one.
@@ -65,34 +272,162 @@ fn fail(message: impl std::fmt::Display) -> ExitCode {
     ExitCode::FAILURE
 }
 
+/// A command line that can't be understood: what is wrong, the command's
+/// synopsis, and where the rest is. Exit status 2.
+fn misuse(command: &CommandHelp, message: impl std::fmt::Display) -> ExitCode {
+    eprintln!("desk-gate: {message}");
+    eprintln!("Usage: desk-gate {} {}", command.name, command.args);
+    eprintln!("Try 'desk-gate help {}'.", command.name);
+    ExitCode::from(2)
+}
+
 pub fn main(args: &[String]) -> ExitCode {
-    let command = args.first().map_or("status", String::as_str);
-    if command == "migrate-config" {
-        return migrate_config(&args[1..]);
+    let name = match args.first().map(String::as_str) {
+        None => "status",
+        Some("-h" | "--help") => "help",
+        Some("-V" | "--version") => "version",
+        Some(name) => name,
+    };
+    let rest = args.get(1..).unwrap_or_default();
+    let Some(command) = find(name) else {
+        eprintln!("desk-gate: '{name}' is not a desk-gate command\n");
+        eprint!("{}", usage());
+        return ExitCode::from(2);
+    };
+    if command.name != "help" && rest.iter().any(|arg| arg == "-h" || arg == "--help") {
+        print!("{}", command_help(command));
+        return ExitCode::SUCCESS;
     }
-    match (command, args.len()) {
-        ("status", 0 | 1) => status(),
-        ("allow", 1 | 2) => set_override(Mode::Allow, args.get(1)),
-        ("block", 1 | 2) => set_override(Mode::Block, args.get(1)),
-        ("auto", 1) => steer(&Request::Auto),
-        ("daemon", 1) => daemon(),
-        ("agent", 1) => run_agent(),
-        ("load", 1) => enforce(|enforcer| enforcer.load_blocked()),
-        ("close", 1) => enforce(|enforcer| {
-            // What is left of a drain is not known here; give the full time.
-            let drain = enforcer_drain();
-            enforcer.close(drain)
-        }),
-        ("probe", 1 | 2) => probe(args.get(1)),
-        ("--version" | "version", 1) => {
-            println!("desk-gate {}", crate::VERSION);
-            ExitCode::SUCCESS
+    // Most commands take nothing, or one optional word.
+    let at_most = |most: usize| match rest.get(most) {
+        Some(extra) => Err(misuse(command, format!("unexpected argument '{extra}'"))),
+        None => Ok(()),
+    };
+    let run = || -> Result<ExitCode, ExitCode> {
+        Ok(match command.name {
+            "status" => match rest {
+                [] => status(false),
+                [flag] if flag == "--json" => status(true),
+                [other, ..] => misuse(command, format!("unexpected argument '{other}'")),
+            },
+            "allow" => {
+                at_most(1)?;
+                set_override(command, Mode::Allow, rest.first())
+            }
+            "block" => {
+                at_most(1)?;
+                set_override(command, Mode::Block, rest.first())
+            }
+            "auto" => {
+                at_most(0)?;
+                steer(&Request::Auto)
+            }
+            "daemon" => {
+                at_most(0)?;
+                daemon()
+            }
+            "agent" => {
+                at_most(0)?;
+                run_agent()
+            }
+            "load" => {
+                at_most(0)?;
+                enforce(|enforcer| enforcer.load_blocked())
+            }
+            "close" => {
+                at_most(0)?;
+                enforce(|enforcer| {
+                    // What is left of a drain is not known here; give the
+                    // full time.
+                    let drain = enforcer_drain();
+                    enforcer.close(drain)
+                })
+            }
+            "probe" => {
+                at_most(1)?;
+                probe(command, rest.first())
+            }
+            "migrate-config" => migrate_config(command, rest),
+            "completions" => {
+                at_most(1)?;
+                completions(command, rest.first())
+            }
+            "help" => match rest {
+                [] => {
+                    print!("{}", usage());
+                    ExitCode::SUCCESS
+                }
+                [flag] if flag == "-h" || flag == "--help" => {
+                    print!("{}", usage());
+                    ExitCode::SUCCESS
+                }
+                [name] => match find(name) {
+                    Some(about) => {
+                        print!("{}", command_help(about));
+                        ExitCode::SUCCESS
+                    }
+                    None => misuse(command, format!("'{name}' is not a desk-gate command")),
+                },
+                [_, extra, ..] => misuse(command, format!("unexpected argument '{extra}'")),
+            },
+            _ => {
+                at_most(0)?;
+                println!("desk-gate {}", crate::VERSION);
+                ExitCode::SUCCESS
+            }
+        })
+    };
+    run().unwrap_or_else(|code| code)
+}
+
+const BASH_COMPLETION: &str = include_str!("../packaging/completions/desk-gate.bash");
+const ZSH_COMPLETION: &str = include_str!("../packaging/completions/_desk-gate");
+const FISH_COMPLETION: &str = include_str!("../packaging/completions/desk-gate.fish");
+
+fn completions(command: &CommandHelp, shell: Option<&String>) -> ExitCode {
+    let script = match shell.map(String::as_str) {
+        Some("bash") => BASH_COMPLETION,
+        Some("zsh") => ZSH_COMPLETION,
+        Some("fish") => FISH_COMPLETION,
+        Some(other) => {
+            return misuse(
+                command,
+                format!("no completions for '{other}': bash, zsh and fish are the shells covered"),
+            );
         }
-        _ => {
-            eprint!("{USAGE}");
-            ExitCode::from(2)
-        }
-    }
+        None => return misuse(command, "say which shell: bash, zsh or fish"),
+    };
+    print!("{script}");
+    ExitCode::SUCCESS
+}
+
+/// What `status --json` prints: the daemon's status with `running` in front,
+/// or `running: false` alone.
+#[derive(serde::Serialize)]
+struct JsonStatus {
+    running: bool,
+    #[serde(flatten)]
+    status: Option<crate::protocol::Status>,
+}
+
+fn print_json(status: Option<crate::protocol::Status>) {
+    let json = JsonStatus {
+        running: status.is_some(),
+        status,
+    };
+    // Plain values only: this cannot fail.
+    println!("{}", serde_json::to_string(&json).unwrap_or_default());
+}
+
+/// Why the daemon said no, with what to do about it where that is known.
+fn refusal(error: &str) -> String {
+    let next = match error {
+        control::NOT_THE_DESK => ": run it as the user logged in at the desk, or with sudo",
+        control::GATED => ": use an account that is not in `users`, or sudo",
+        control::NO_STATE => ": the daemon has only just started; try again in a moment",
+        _ => "",
+    };
+    format!("{error}{next}")
 }
 
 fn print_status(response: Response) -> ExitCode {
@@ -117,34 +452,81 @@ fn print_status(response: Response) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        _ => fail(
+        _ => fail(refusal(
             response
                 .error
                 .as_deref()
                 .unwrap_or("the daemon gave no answer"),
-        ),
+        )),
     }
 }
 
-fn status() -> ExitCode {
-    let Ok(mut client) = Client::connect(&run_dir()) else {
-        println!("{NOT_RUNNING}");
-        return ExitCode::FAILURE;
+/// Why the socket could not be reached, and what to do next.
+fn unreachable(run: &std::path::Path, error: &std::io::Error) -> String {
+    let socket = server::socket_path(run);
+    match error.kind() {
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused => format!(
+            "the daemon is not running (nothing answers at {}).\n\
+             Start it:    sudo systemctl start desk-gate\n\
+             If it fails: journalctl -u desk-gate -e",
+            socket.display()
+        ),
+        _ => format!("can't reach the daemon at {}: {error}", socket.display()),
+    }
+}
+
+fn status(json: bool) -> ExitCode {
+    let run = run_dir();
+    let mut client = match Client::connect(&run) {
+        Ok(client) => client,
+        Err(e) => {
+            // The first line is 0.1's, on standard output, for whatever
+            // reads it; what to do about it goes to standard error.
+            if json {
+                print_json(None);
+            } else {
+                println!("{NOT_RUNNING}");
+            }
+            return fail(unreachable(&run, &e));
+        }
     };
     match client.ask(&Request::Status) {
+        Ok(response) if json => match response.status {
+            Some(status) if response.ok => {
+                print_json(Some(status));
+                ExitCode::SUCCESS
+            }
+            _ => {
+                print_json(None);
+                fail(refusal(
+                    response
+                        .error
+                        .as_deref()
+                        .unwrap_or("the daemon gave no answer"),
+                ))
+            }
+        },
         Ok(response) => print_status(response),
-        Err(e) => fail(format!("the daemon did not answer: {e}")),
+        Err(e) => fail(unanswered(&e)),
     }
 }
 
-fn set_override(mode: Mode, duration: Option<&String>) -> ExitCode {
+fn unanswered(error: &std::io::Error) -> String {
+    format!("the daemon did not answer ({error}); see journalctl -u desk-gate -e")
+}
+
+fn set_override(command: &CommandHelp, mode: Mode, duration: Option<&String>) -> ExitCode {
     let seconds = match duration {
         None => None,
         Some(text) => match duration::parse(text) {
             Some(seconds) => Some(seconds),
             None => {
-                eprintln!("can't read duration '{text}'");
-                return ExitCode::from(2);
+                return misuse(
+                    command,
+                    format!(
+                        "can't read duration '{text}': give a number and a unit, such as 4hours, 90min or '2 hours 30 min'"
+                    ),
+                );
             }
         },
     };
@@ -155,16 +537,11 @@ fn steer(request: &Request) -> ExitCode {
     let run = run_dir();
     let mut client = match Client::connect(&run) {
         Ok(client) => client,
-        Err(e) => {
-            return fail(format!(
-                "can't reach the daemon at {} ({e}): is desk-gate.service running?",
-                server::socket_path(&run).display()
-            ));
-        }
+        Err(e) => return fail(unreachable(&run, &e)),
     };
     match client.ask(request) {
         Ok(response) => print_status(response),
-        Err(e) => fail(format!("the daemon did not answer: {e}")),
+        Err(e) => fail(unanswered(&e)),
     }
 }
 
@@ -194,6 +571,15 @@ fn enforcer_drain() -> Duration {
     Duration::from_secs(Config::load(&config_path()).map_or(0, |config| config.drain_seconds))
 }
 
+/// What an `nft` failure most likely means for whoever ran the command.
+fn firewall_hint(error: &crate::platform::BackendError) -> String {
+    if error.0.contains("Operation not permitted") {
+        format!("{error}: changing the firewall needs CAP_NET_ADMIN (run this with sudo)")
+    } else {
+        error.to_string()
+    }
+}
+
 /// `load` and `close`: one enforcement step, for the unit's `ExecStopPost`
 /// and for a person putting things right by hand.
 fn enforce(step: impl FnOnce(&mut NftEnforcer) -> crate::platform::Result<()>) -> ExitCode {
@@ -203,7 +589,7 @@ fn enforce(step: impl FnOnce(&mut NftEnforcer) -> crate::platform::Result<()>) -
     };
     match NftEnforcer::new(gate).and_then(|mut enforcer| step(&mut enforcer)) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(e) => fail(e),
+        Err(e) => fail(firewall_hint(&e)),
     }
 }
 
@@ -214,7 +600,7 @@ const OLD_CONFIG: &str = "/etc/desk-gate/desk-gate.conf";
 /// run), and writes the same settings as TOML. The old file is left alone,
 /// an existing new file is not replaced without `--force`, and the new file
 /// gets the old one's permissions, never wider.
-fn migrate_config(args: &[String]) -> ExitCode {
+fn migrate_config(command: &CommandHelp, args: &[String]) -> ExitCode {
     let mut from = PathBuf::from(OLD_CONFIG);
     let mut to = PathBuf::from(config::DEFAULT_PATH);
     let mut force = false;
@@ -224,10 +610,10 @@ fn migrate_config(args: &[String]) -> ExitCode {
             ("--force", _) => force = true,
             ("--from", 1..) => from = PathBuf::from(args.next().map_or("", String::as_str)),
             ("--to", 1..) => to = PathBuf::from(args.next().map_or("", String::as_str)),
-            _ => {
-                eprint!("{USAGE}");
-                return ExitCode::from(2);
+            ("--from" | "--to", 0) => {
+                return misuse(command, format!("{arg} needs a file name after it"));
             }
+            _ => return misuse(command, format!("unexpected argument '{arg}'")),
         }
     }
     let (conf, mode) = match std::fs::read_to_string(&from).and_then(|conf| {
@@ -235,11 +621,22 @@ fn migrate_config(args: &[String]) -> ExitCode {
         Ok((conf, std::fs::metadata(&from)?.permissions().mode() & 0o666))
     }) {
         Ok(read) => read,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return fail(format!(
+                "{}: there is no such file, so nothing to migrate (--from names another; a new install starts from desk-gate.toml.example)",
+                from.display()
+            ));
+        }
         Err(e) => return fail(format!("{}: {e}", from.display())),
     };
     let migrated = match migrate::migrate(&conf, &from.display().to_string()) {
         Ok(migrated) => migrated,
-        Err(e) => return fail(format!("{}: {e}", from.display())),
+        Err(e) => {
+            return fail(format!(
+                "{}: {e}\nNothing was written. The file is read as text and never run: replace that line with a plain NAME=value, or leave it out and set the value in the new file by hand.",
+                from.display()
+            ));
+        }
     };
     for note in &migrated.notes {
         eprintln!("desk-gate: {}: {note}", from.display());
@@ -293,10 +690,52 @@ fn write_config(to: &std::path::Path, text: &str, mode: u32, force: bool) -> std
     std::fs::rename(tmp, to)
 }
 
-enum Wake {
+pub enum Wake {
     /// Something changed: decide again now.
     Kick,
     Stop,
+}
+
+/// The daemon must not be root: it needs one capability, and the unit gives
+/// it exactly that.
+fn refuse_root(uid: u32) -> Result<(), &'static str> {
+    if uid == 0 {
+        return Err(
+            "the daemon must run as its own unprivileged user with CAP_NET_ADMIN, not root.\n\
+             Start it with: sudo systemctl start desk-gate (the unit sets the user and the capability)",
+        );
+    }
+    Ok(())
+}
+
+/// The decision loop: a tick now, then one after every wake and at least
+/// every `poll`, until a stop is asked for (`Ok`) or a tick fails.
+///
+/// Whatever wakes the daemon sends [`Wake::Kick`]: the socket (an override,
+/// an idle report), the logind watcher (a lock, an unlock, a session coming
+/// or going) and the kernel-log follower. The poll is only the fallback.
+pub fn run_loop<E>(
+    woken: &mpsc::Receiver<Wake>,
+    poll: Duration,
+    mut tick: impl FnMut() -> Result<(), E>,
+) -> Result<(), E> {
+    loop {
+        tick()?;
+        match woken.recv_timeout(poll) {
+            Ok(Wake::Stop) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
+            Err(RecvTimeoutError::Timeout) => {}
+            Ok(Wake::Kick) => {
+                // Changes come in bursts (logind sends several signals for
+                // one unlock): let the burst land, then decide once.
+                std::thread::sleep(Duration::from_millis(50));
+                while let Ok(more) = woken.try_recv() {
+                    if matches!(more, Wake::Stop) {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn say(line: &str) {
@@ -306,11 +745,8 @@ fn say(line: &str) {
 fn daemon() -> ExitCode {
     // Root would work, and is exactly what this design is for avoiding: the
     // daemon needs CAP_NET_ADMIN and nothing else.
-    if own_uid() == 0 {
-        eprintln!(
-            "desk-gate: the daemon must run as its own unprivileged user with CAP_NET_ADMIN (see desk-gate.service), not root"
-        );
-        return ExitCode::FAILURE;
+    if let Err(refusal) = refuse_root(own_uid()) {
+        return fail(refusal);
     }
     let (config, gate, missing) = match gate() {
         Ok(loaded) => loaded,
@@ -326,7 +762,10 @@ fn daemon() -> ExitCode {
     }
     let run = run_dir();
     if let Err(e) = std::fs::create_dir_all(&run) {
-        return fail(format!("{}: {e}", run.display()));
+        return fail(format!(
+            "{}: {e} (desk-gate.service creates it; the daemon is not meant to be run by hand)",
+            run.display()
+        ));
     }
 
     let (wake, woken) = mpsc::channel();
@@ -367,7 +806,13 @@ fn daemon() -> ExitCode {
 
     // The table goes in, blocked, before anything can ask for anything.
     if let Err(e) = daemon.start() {
-        return fail(format!("can't load the firewall table: {e}"));
+        return fail(format!(
+            "can't load the firewall table: {}",
+            firewall_hint(&e).replace(
+                "run this with sudo",
+                "desk-gate.service grants it; the daemon is not meant to be run by hand"
+            )
+        ));
     }
 
     let mut signals = match signal_hook::iterator::Signals::new([
@@ -414,25 +859,11 @@ fn daemon() -> ExitCode {
     }
 
     let poll = Duration::from_secs(config.poll_seconds);
-    let code = 'ticks: loop {
-        if let Err(e) = daemon.tick(clock::now()) {
-            eprintln!("desk-gate: {e}");
-            break ExitCode::FAILURE;
-        }
-        match woken.recv_timeout(poll) {
-            Ok(Wake::Stop) | Err(RecvTimeoutError::Disconnected) => break ExitCode::SUCCESS,
-            Err(RecvTimeoutError::Timeout) => {}
-            Ok(Wake::Kick) => {
-                // Changes come in bursts (logind sends several signals for
-                // one unlock): let the burst land, then decide once.
-                std::thread::sleep(Duration::from_millis(50));
-                while let Ok(more) = woken.try_recv() {
-                    if matches!(more, Wake::Stop) {
-                        break 'ticks ExitCode::SUCCESS;
-                    }
-                }
-            }
-        }
+    let code = match run_loop(&woken, poll, || daemon.tick(clock::now())) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => fail(format!(
+            "{e}\nStopping; systemd starts the daemon again, and the clients stay blocked meanwhile."
+        )),
     };
     daemon.stop(clock::now());
     let _ = std::fs::remove_file(server::socket_path(&run));
@@ -492,7 +923,17 @@ fn run_agent() -> ExitCode {
 
 /// Shows what the backends read on this machine, changing nothing: for
 /// checking a new desktop or distribution before trusting the gate on it.
-fn probe(idle_seconds: Option<&String>) -> ExitCode {
+fn probe(command: &CommandHelp, idle_seconds: Option<&String>) -> ExitCode {
+    let idle_seconds = match idle_seconds.map(|text| text.parse::<u64>().map_err(|_| text)) {
+        Some(Err(text)) => {
+            return misuse(
+                command,
+                format!("'{text}' is not a whole number of seconds"),
+            );
+        }
+        Some(Ok(seconds)) => Some(seconds),
+        None => None,
+    };
     let time = SystemZone::new();
     match gate() {
         Ok((config, gate, missing)) => {
@@ -540,9 +981,6 @@ fn probe(idle_seconds: Option<&String>) -> ExitCode {
         println!("idle: not tried (give a number of seconds, in a graphical session, to try it)");
         return ExitCode::SUCCESS;
     };
-    let Ok(seconds) = seconds.parse::<u64>() else {
-        return fail("probe takes a whole number of seconds");
-    };
     let threshold = Duration::from_secs(seconds.max(1));
     match idle::open(threshold) {
         Ok(mut source) => {
@@ -570,4 +1008,114 @@ fn probe(idle_seconds: Option<&String>) -> ExitCode {
         Err(e) => println!("idle: {e}"),
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Instant;
+
+    // cli.bats: "watch refuses to run as root".
+    #[test]
+    fn the_daemon_refuses_to_run_as_root() {
+        let refusal = refuse_root(0).unwrap_err();
+        assert!(refusal.contains("not root"), "{refusal}");
+        assert!(refusal.contains("systemctl start desk-gate"), "{refusal}");
+        assert_eq!(refuse_root(1000), Ok(()));
+        assert_eq!(refuse_root(u32::MAX), Ok(()));
+    }
+
+    /// What wakes the daemon (a logind signal, a request on the socket, a
+    /// GPU fault) must cause a decision at once, not at the next poll.
+    #[test]
+    fn a_kick_makes_the_loop_decide_at_once_and_a_stop_ends_it() {
+        let (wake, woken) = mpsc::channel();
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let started = Instant::now();
+        let looping = std::thread::spawn({
+            let ticks = Arc::clone(&ticks);
+            // A poll far longer than the test: only a kick can cause a tick.
+            move || {
+                run_loop(&woken, Duration::from_secs(3600), || {
+                    ticks.fetch_add(1, Ordering::SeqCst);
+                    Ok::<(), ()>(())
+                })
+            }
+        });
+        let wait_for = |count: usize| {
+            while ticks.load(Ordering::SeqCst) < count {
+                assert!(
+                    started.elapsed() < Duration::from_secs(10),
+                    "no tick {count} after a kick"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        wait_for(1);
+        // A burst of kicks is one decision, not three.
+        for _ in 0..3 {
+            wake.send(Wake::Kick).unwrap();
+        }
+        wait_for(2);
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(ticks.load(Ordering::SeqCst), 2);
+        wake.send(Wake::Kick).unwrap();
+        wait_for(3);
+        wake.send(Wake::Stop).unwrap();
+        assert_eq!(looping.join().unwrap(), Ok(()));
+        assert_eq!(ticks.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn a_failed_tick_ends_the_loop_with_its_error() {
+        let (_wake, woken) = mpsc::channel();
+        assert_eq!(
+            run_loop(&woken, Duration::from_secs(3600), || Err::<(), _>("gone")),
+            Err("gone")
+        );
+    }
+
+    #[test]
+    fn every_command_is_listed_and_explained() {
+        let usage = usage();
+        for command in COMMANDS {
+            assert!(
+                usage.contains(&format!("\n  {:<15} ", command.name)),
+                "{}",
+                command.name
+            );
+            let help = command_help(command);
+            assert!(help.starts_with(&format!("Usage: desk-gate {}", command.name)));
+            assert!(
+                help.lines().all(|line| line.chars().count() <= 80),
+                "{help}"
+            );
+        }
+        assert!(
+            usage.lines().all(|line| line.chars().count() <= 80),
+            "{usage}"
+        );
+    }
+
+    #[test]
+    fn the_completions_offer_every_command() {
+        for (shell, script) in [
+            ("bash", BASH_COMPLETION),
+            ("zsh", ZSH_COMPLETION),
+            ("fish", FISH_COMPLETION),
+        ] {
+            for command in COMMANDS {
+                assert!(
+                    script
+                        .split(|c: char| !(c.is_alphanumeric() || c == '-'))
+                        .any(|word| word == command.name),
+                    "{shell} completion lacks {}",
+                    command.name
+                );
+            }
+            assert!(script.contains("json"), "{shell}");
+            assert!(script.contains("force"), "{shell}");
+        }
+    }
 }

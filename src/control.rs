@@ -28,6 +28,11 @@ pub const IDLE_REPEAT: Duration = Duration::from_secs(15);
 /// before answering with the verdict as it stands.
 const ACT_WAIT: Duration = Duration::from_secs(3);
 
+/// The refusals, as the daemon words them. The CLI adds what to do next.
+pub const NOT_THE_DESK: &str = "only the user at the desk, or root, may override the gate";
+pub const GATED: &str = "a gated user may not override the gate";
+pub const NO_STATE: &str = "no state yet";
+
 /// Who sent a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Peer {
@@ -166,9 +171,9 @@ impl Control {
             let mut inner = self.lock();
             if !self.may_override(peer.uid, inner.desk_uid) {
                 return Response::error(if self.gated_uids.contains(&peer.uid) {
-                    "a gated user may not override the gate"
+                    GATED
                 } else {
-                    "only the user at the desk, or root, may override the gate"
+                    NOT_THE_DESK
                 });
             }
             if let Err(e) = self.persist(override_) {
@@ -191,7 +196,7 @@ impl Control {
     fn status_response(&self) -> Response {
         match self.lock().status.clone() {
             Some(status) => Response::status(status),
-            None => Response::error("no state yet"),
+            None => Response::error(NO_STATE),
         }
     }
 

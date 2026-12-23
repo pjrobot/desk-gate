@@ -25,6 +25,9 @@ use desk_gate::session::DeskSession;
 
 struct Fake;
 
+/// The GPU probe: no fault, or one a minute ago.
+struct Gpu(bool);
+
 impl Enforcer for Fake {
     fn load_blocked(&mut self) -> Result<()> {
         Ok(())
@@ -57,9 +60,9 @@ impl MemoryProbe for Fake {
     }
 }
 
-impl GpuFaultProbe for Fake {
+impl GpuFaultProbe for Gpu {
     fn last_fault(&mut self) -> Result<Option<f64>> {
-        Ok(None)
+        Ok(self.0.then(|| (now() - 60) as f64))
     }
 }
 
@@ -88,6 +91,10 @@ impl Desk {
     }
 
     fn with_a_daemon() -> Self {
+        Self::with_a_daemon_and(false)
+    }
+
+    fn with_a_daemon_and(gpu_fault: bool) -> Self {
         let mut desk = Self::without_a_daemon();
         let run = desk.run.clone();
         let stop = Arc::clone(&desk.stop);
@@ -113,7 +120,7 @@ impl Desk {
                     enforcer: Fake,
                     session: Fake,
                     memory: Fake,
-                    gpu: Fake,
+                    gpu: Gpu(gpu_fault),
                 },
                 Settings {
                     limits: Limits {
@@ -188,37 +195,213 @@ fn exists(path: &Path) -> bool {
     path.exists()
 }
 
+// cli.bats: "--version prints the version".
 #[test]
 fn version_prints_the_version() {
-    let output = Desk::without_a_daemon().gate(&["--version"]);
-    assert!(output.status.success());
-    let printed = stdout(&output);
-    let version = printed.strip_prefix("desk-gate ").expect(&printed);
-    // Three numbers, and a pre-release tag while the port is one.
-    let numbers = version.split('-').next().unwrap();
-    assert_eq!(
-        numbers
-            .split('.')
-            .filter(|n| n.parse::<u32>().is_ok())
-            .count(),
-        3,
-        "{printed}"
-    );
+    let desk = Desk::without_a_daemon();
+    for args in [["--version"], ["-V"], ["version"]] {
+        let output = desk.gate(&args);
+        assert!(output.status.success());
+        assert_eq!(
+            stdout(&output),
+            format!("desk-gate {}", env!("CARGO_PKG_VERSION"))
+        );
+    }
 }
 
 #[test]
 fn an_unknown_command_prints_usage_and_exits_2() {
     let output = Desk::without_a_daemon().gate(&["frobnicate"]);
     assert_eq!(output.status.code(), Some(2));
-    assert!(stderr(&output).contains("desk-gate status"));
+    assert!(stderr(&output).starts_with("desk-gate: 'frobnicate' is not a desk-gate command"));
+    assert!(stderr(&output).contains("  status "));
     assert!(stderr(&output).contains("DURATION"));
+    assert_eq!(stdout(&output), "");
+}
+
+#[test]
+fn help_goes_to_stdout_and_exits_0_for_the_program_and_for_each_command() {
+    let desk = Desk::without_a_daemon();
+    for args in [["--help"], ["-h"], ["help"]] {
+        let output = desk.gate(&args);
+        assert!(output.status.success());
+        assert!(stdout(&output).contains("Usage: desk-gate [COMMAND]"));
+        assert_eq!(stderr(&output), "");
+    }
+    for command in desk_gate::cli::COMMANDS {
+        let by_flag = desk.gate(&[command.name, "--help"]);
+        let by_help = desk.gate(&["help", command.name]);
+        // `help --help` is the list; every other command explains itself.
+        if command.name != "help" {
+            assert_eq!(stdout(&by_flag), stdout(&by_help), "{}", command.name);
+        }
+        assert!(by_help.status.success() && by_flag.status.success());
+        assert!(
+            stdout(&by_help).starts_with(&format!("Usage: desk-gate {}", command.name)),
+            "{}",
+            stdout(&by_help)
+        );
+    }
+    // Asking for help never runs the command: no daemon is started here.
+    let output = desk.gate(&["daemon", "--help"]);
+    assert!(output.status.success());
+    assert!(!exists(&desk.run.join("state")));
+}
+
+#[test]
+fn a_command_line_that_is_not_understood_exits_2_and_says_what_and_where_to_look() {
+    let desk = Desk::without_a_daemon();
+    for (args, complaint) in [
+        (&["status", "--jsn"][..], "unexpected argument '--jsn'"),
+        (&["auto", "now"], "unexpected argument 'now'"),
+        (&["allow", "1hour", "more"], "unexpected argument 'more'"),
+        (&["daemon", "x"], "unexpected argument 'x'"),
+        (
+            &["probe", "soon"],
+            "'soon' is not a whole number of seconds",
+        ),
+        (&["completions"], "say which shell"),
+        (&["completions", "tcsh"], "no completions for 'tcsh'"),
+        (
+            &["help", "frobnicate"],
+            "'frobnicate' is not a desk-gate command",
+        ),
+        (
+            &["migrate-config", "--to"],
+            "--to needs a file name after it",
+        ),
+        (
+            &["migrate-config", "--frm", "x"],
+            "unexpected argument '--frm'",
+        ),
+    ] {
+        let output = desk.gate(args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        let said = stderr(&output);
+        assert!(said.starts_with("desk-gate: "), "{said}");
+        assert!(said.contains(complaint), "{args:?}: {said}");
+        assert!(
+            said.contains(&format!("Usage: desk-gate {}", args[0])),
+            "{said}"
+        );
+        assert!(
+            said.contains(&format!("Try 'desk-gate help {}'.", args[0])),
+            "{said}"
+        );
+        assert_eq!(stdout(&output), "", "{args:?}");
+    }
+}
+
+#[test]
+fn completions_prints_a_script_for_each_shell() {
+    let desk = Desk::without_a_daemon();
+    for (shell, mark) in [
+        ("bash", "complete -F _desk_gate desk-gate"),
+        ("zsh", "#compdef desk-gate"),
+        ("fish", "complete -c desk-gate"),
+    ] {
+        let output = desk.gate(&["completions", shell]);
+        assert!(output.status.success());
+        assert!(stdout(&output).contains(mark), "{shell}");
+    }
 }
 
 #[test]
 fn status_says_when_the_watcher_is_not_running() {
     let output = Desk::without_a_daemon().gate(&["status"]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(stdout(&output).contains("watcher not running; clients blocked"));
+    // Standard output is what 0.1 printed, to the letter.
+    assert_eq!(
+        stdout(&output),
+        "desk-gate: watcher not running; clients blocked (if the table is loaded: sudo nft list table inet desk_gate)"
+    );
+    // What to do about it is new, and on standard error.
+    let said = stderr(&output);
+    assert!(
+        said.starts_with("desk-gate: the daemon is not running"),
+        "{said}"
+    );
+    assert!(said.contains("sudo systemctl start desk-gate"), "{said}");
+    assert!(said.contains("journalctl -u desk-gate"), "{said}");
+}
+
+#[test]
+fn status_as_json_carries_the_same_verdict() {
+    let desk = Desk::with_a_daemon();
+    let output = desk.gate(&["status", "--json"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let json: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(json["running"], true);
+    assert_eq!(json["verdict"], "blocked");
+    assert_eq!(json["reason"], "session 2 in use");
+    assert_eq!(json["clients"], "192.0.2.10");
+    assert!(json["since"].as_u64().unwrap() <= now());
+    assert!(json.get("gpu_fault").is_none());
+    let state = desk.file("state").unwrap();
+    assert_eq!(
+        state.trim_end(),
+        format!("blocked {} session 2 in use", json["since"])
+    );
+}
+
+#[test]
+fn status_as_json_says_when_the_daemon_is_not_running() {
+    let output = Desk::without_a_daemon().gate(&["status", "--json"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(stdout(&output), r#"{"running":false}"#);
+    assert!(stderr(&output).contains("the daemon is not running"));
+}
+
+// gpu-reset.bats: "a burst of reset events makes one block, and status
+// explains it" (the status half; the daemon's half is in src/daemon.rs).
+#[test]
+fn status_explains_a_gpu_reset_cooldown_on_a_second_line() {
+    let desk = Desk::with_a_daemon_and(true);
+    let output = desk.gate(&["status"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let printed = stdout(&output);
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(lines.len(), 2, "{printed}");
+    assert!(lines[0].starts_with("desk-gate: clients (192.0.2.10) blocked since "));
+    assert!(lines[0].ends_with(" - GPU reset cooldown"), "{printed}");
+    assert!(
+        lines[1].starts_with("desk-gate: GPU reset at "),
+        "{printed}"
+    );
+    assert!(lines[1].contains(", cooling down until "), "{printed}");
+
+    let json: serde_json::Value =
+        serde_json::from_str(&stdout(&desk.gate(&["status", "--json"]))).unwrap();
+    assert_eq!(json["reason"], "GPU reset cooldown");
+    assert_eq!(json["gpu_fault"]["cooldown_seconds"], 1800);
+}
+
+// cli.bats: "watch refuses to run as root". The refusal itself is unit-tested
+// in src/cli.rs; this runs the real binary as uid 0 of a user namespace, where
+// the kernel allows one.
+#[test]
+fn the_daemon_run_as_root_refuses_and_touches_nothing() {
+    let desk = Desk::without_a_daemon();
+    let output = Command::new("unshare")
+        .args([
+            "--user",
+            "--map-root-user",
+            env!("CARGO_BIN_EXE_desk-gate"),
+            "daemon",
+        ])
+        .env("DESK_GATE_RUN", &desk.run)
+        .env("DESK_GATE_CONFIG", desk.run.join("no-such.toml"))
+        .output();
+    let output = match output {
+        Ok(output) if !stderr(&output).contains("unshare") => output,
+        _ => {
+            eprintln!("skipped: no unprivileged user namespaces here");
+            return;
+        }
+    };
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("not root"), "{}", stderr(&output));
+    assert_eq!(std::fs::read_dir(&desk.run).unwrap().count(), 0);
 }
 
 #[test]
@@ -281,7 +464,13 @@ fn a_duration_that_cannot_be_read_is_refused() {
     let desk = Desk::with_a_daemon();
     let output = desk.gate(&["block", "not a duration"]);
     assert_eq!(output.status.code(), Some(2));
-    assert_eq!(stderr(&output), "can't read duration 'not a duration'");
+    assert!(
+        stderr(&output).starts_with(
+            "desk-gate: can't read duration 'not a duration': give a number and a unit, such as 4hours"
+        ),
+        "{}",
+        stderr(&output)
+    );
     assert!(!exists(&desk.run.join("override")));
 }
 
@@ -303,7 +492,9 @@ fn auto_drops_the_override() {
 fn an_override_without_a_daemon_says_so() {
     let output = Desk::without_a_daemon().gate(&["allow"]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(stderr(&output).contains("is desk-gate.service running?"));
+    assert!(stderr(&output).starts_with("desk-gate: the daemon is not running"));
+    assert!(stderr(&output).contains("sudo systemctl start desk-gate"));
+    assert_eq!(stdout(&output), "");
 }
 
 /// A directory for `migrate-config` to read from and write to.
@@ -458,6 +649,7 @@ fn migrate_config_refuses_shell_and_writes_nothing() {
         "{}",
         stderr(&output)
     );
+    assert!(stderr(&output).contains("Nothing was written."));
     assert!(!exists(&to) && !exists(&canary));
 }
 
@@ -472,6 +664,11 @@ fn migrate_config_with_a_missing_file_or_a_bad_flag_fails() {
         "-",
     ]);
     assert_eq!(missing.status.code(), Some(1));
+    assert!(
+        stderr(&missing).contains("nothing to migrate"),
+        "{}",
+        stderr(&missing)
+    );
     assert_eq!(
         desk.gate(&["migrate-config", "--frm", "x"]).status.code(),
         Some(2)

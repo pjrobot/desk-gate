@@ -64,8 +64,23 @@ impl std::error::Error for ConfigError {}
 
 impl Config {
     pub fn parse(text: &str) -> Result<Self, ConfigError> {
-        let config: Config = toml::from_str(text).map_err(|e| ConfigError(e.to_string()))?;
-        config.validate()?;
+        let config: Config = toml::from_str(text).map_err(|e| {
+            // One line: where, then what. toml's own rendering is a
+            // multi-line excerpt, which the journal breaks up.
+            let place = e
+                .span()
+                .map(|span| position(text, span.start))
+                .map_or_else(String::new, |(line, column)| {
+                    format!("line {line}, column {column}: ")
+                });
+            ConfigError(format!("{place}{}", e.message()))
+        })?;
+        config.validate().map_err(|(key, message)| {
+            ConfigError(match line_of(text, key) {
+                Some(line) => format!("line {line}: {message}"),
+                None => message,
+            })
+        })?;
         Ok(config)
     }
 
@@ -78,28 +93,45 @@ impl Config {
                 Self::parse(&text).map_err(|e| ConfigError(format!("{}: {e}", path.display())))
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                Err(ConfigError(format!(
+                    "{}: {e}: the daemon's user (desk-gate) must be able to read it: mode 0644, or group desk-gate and mode 0640",
+                    path.display()
+                )))
+            }
             Err(e) => Err(ConfigError(format!("{}: {e}", path.display()))),
         }
     }
 
-    fn validate(&self) -> Result<(), ConfigError> {
-        let fail = |message: &str| Err(ConfigError(message.to_string()));
+    /// The setting at fault and what is wrong with it.
+    fn validate(&self) -> Result<(), (&'static str, String)> {
+        let fail = |key, message: &str| Err((key, message.to_string()));
         if self.ports.is_empty() {
-            return fail("ports must list at least one port");
+            return fail("ports", "ports must list at least one port");
         }
         if self.ports.contains(&0) {
-            return fail("ports: 0 is not a port");
+            return fail("ports", "ports: 0 is not a port");
         }
         if self.idle_minutes == 0 {
-            return fail("idle_minutes must be at least 1");
+            return fail("idle_minutes", "idle_minutes must be at least 1");
         }
         if self.poll_seconds == 0 {
-            return fail("poll_seconds must be at least 1");
+            return fail("poll_seconds", "poll_seconds must be at least 1");
         }
         // The allow is renewed once per poll. If it didn't outlive that, the
         // gate would shut between renewals.
         if self.open_ttl <= self.poll_seconds {
-            return fail("open_ttl must be longer than poll_seconds");
+            return Err((
+                if self.open_ttl == Self::default().open_ttl {
+                    "poll_seconds"
+                } else {
+                    "open_ttl"
+                },
+                format!(
+                    "open_ttl ({}) must be longer than poll_seconds ({}): raise open_ttl or lower poll_seconds",
+                    self.open_ttl, self.poll_seconds
+                ),
+            ));
         }
         Ok(())
     }
@@ -143,6 +175,25 @@ impl Config {
             .collect::<Vec<_>>()
             .join(" ")
     }
+}
+
+/// The line and column (from 1) of byte `offset` in `text`.
+fn position(text: &str, offset: usize) -> (usize, usize) {
+    let before = &text[..offset.min(text.len())];
+    let line = before.matches('\n').count() + 1;
+    let column = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1;
+    (line, column)
+}
+
+/// The line (from 1) on which `key` is set, if it is.
+fn line_of(text: &str, key: &str) -> Option<usize> {
+    text.lines()
+        .position(|line| {
+            line.trim_start()
+                .strip_prefix(key)
+                .is_some_and(|rest| rest.trim_start().starts_with('='))
+        })
+        .map(|index| index + 1)
 }
 
 /// The uids of `users`, looked up in the text of `/etc/passwd`. A name that
@@ -231,6 +282,37 @@ mod tests {
     fn a_misspelt_setting_is_an_error() {
         let error = Config::parse("port = [11434]").unwrap_err();
         assert!(error.0.contains("port"), "{error}");
+    }
+
+    #[test]
+    fn an_error_names_the_line_and_the_setting() {
+        let text = "# who\nports = [11434]\nport = [1]\n";
+        let error = Config::parse(text).unwrap_err().0;
+        assert!(
+            error.starts_with("line 3, column 1: unknown field `port`"),
+            "{error}"
+        );
+        assert!(!error.contains('\n'), "{error}");
+
+        let error = Config::parse("ports = [11434]\n\nsources = [\"192.0.2.0/24\"]\n")
+            .unwrap_err()
+            .0;
+        assert!(error.starts_with("line 3, column 12: "), "{error}");
+
+        let error = Config::parse("poll_seconds = 15\nopen_ttl = 10\n")
+            .unwrap_err()
+            .0;
+        assert_eq!(
+            error,
+            "line 2: open_ttl (10) must be longer than poll_seconds (15): raise open_ttl or lower poll_seconds"
+        );
+        let error = Config::parse("# slow\npoll_seconds = 90\n").unwrap_err().0;
+        assert!(
+            error.starts_with("line 2: open_ttl (60) must be longer"),
+            "{error}"
+        );
+        let error = Config::parse("\n\nidle_minutes   = 0").unwrap_err().0;
+        assert_eq!(error, "line 3: idle_minutes must be at least 1");
     }
 
     #[test]

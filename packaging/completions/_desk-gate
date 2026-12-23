@@ -1,0 +1,54 @@
+#compdef desk-gate
+# zsh completion for desk-gate. Installed as share/zsh/site-functions/_desk-gate,
+# or: desk-gate completions zsh
+
+_desk-gate() {
+    local -a commands
+    commands=(
+        'status:one line: allowed or blocked, since when, and why'
+        'allow:let the clients in now, even while the desk is in use'
+        'block:keep the clients out, even when idle or locked'
+        'auto:drop the override'
+        'daemon:decide and enforce; what desk-gate.service runs'
+        'agent:report idle to the daemon; what desk-gate-agent.service runs'
+        'load:(re)load the firewall table, with the clients blocked'
+        'close:shut the gate now'
+        'probe:show what desk-gate can read on this machine'
+        "migrate-config:write desk-gate 0.1's desk-gate.conf as desk-gate.toml"
+        'completions:print the completion script for a shell'
+        'help:the list of commands, or one command in full'
+        'version:print the version'
+    )
+
+    if (( CURRENT == 2 )); then
+        _describe -t commands 'desk-gate command' commands
+        _arguments '(-h --help)'{-h,--help}'[show help]' '(-V --version)'{-V,--version}'[print the version]'
+        return
+    fi
+    case "${words[2]}" in
+        status)
+            _arguments '--json[print the status as JSON]' '--help[show help]'
+            ;;
+        allow | block)
+            _values 'duration' 30min 1hour 2hours 4hours 8hours
+            ;;
+        migrate-config)
+            _arguments \
+                '--from[the old desk-gate.conf]:file:_files' \
+                '--to[the new desk-gate.toml, or - to print it]:file:_files' \
+                '--force[replace an existing file]' \
+                '--help[show help]'
+            ;;
+        completions)
+            _values 'shell' bash zsh fish
+            ;;
+        help)
+            _describe -t commands 'desk-gate command' commands
+            ;;
+        probe)
+            _message 'seconds to watch the idle source for'
+            ;;
+    esac
+}
+
+_desk-gate "$@"
