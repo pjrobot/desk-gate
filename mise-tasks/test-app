@@ -1,0 +1,9 @@
+#!/bin/sh
+#MISE description="Run the tray app's window tests, then build the window"
+# The build is part of the test: it is what the shell embeds, and the shell's
+# own checks (lint-app-shell, test-app-shell) do not compile without it.
+set -eu
+cd "$(dirname "$0")/../app"
+pnpm install --frozen-lockfile
+pnpm test
+pnpm build

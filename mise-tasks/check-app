@@ -1,0 +1,10 @@
+#!/bin/sh
+#MISE description="lint, then test, the tray app: its window, then its shell"
+# Not part of `check`: it needs Node, pnpm and the webview's development packages, and the
+# release of the daemon must not depend on them.
+set -eu
+cd "$(dirname "$0")/.."
+mise-tasks/lint-app
+mise-tasks/test-app
+mise-tasks/lint-app-shell
+mise-tasks/test-app-shell

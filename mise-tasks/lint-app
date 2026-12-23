@@ -1,0 +1,8 @@
+#!/bin/sh
+#MISE description="Biome and the type check on the tray app's window"
+# CI runs this file directly (.forgejo/ and .github/ workflows), so it needs nothing from mise.
+set -eu
+cd "$(dirname "$0")/../app"
+pnpm install --frozen-lockfile
+pnpm lint
+pnpm typecheck

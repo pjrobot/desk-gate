@@ -1,10 +1,10 @@
 name: CI
 
-# One job: shellcheck, rustfmt, clippy and the tests; cargo-deny on the
-# dependencies; the tests again as a static
-# musl build; the release tarballs for both architectures, built and checked
-# as the release workflow builds them; then a TruffleHog scan of the whole
-# history. The tools come from scripts/install-ci-tools.sh and
+# Two jobs, chained. `check`: shellcheck, rustfmt, clippy and the tests;
+# cargo-deny on the dependencies; the tests again as a static musl build; the
+# release tarballs for both architectures, built and checked as the release
+# workflow builds them; then a TruffleHog scan of the whole history. `app`:
+# the tray app's window and shell. The tools come from scripts/install-ci-tools.sh and
 # scripts/install-rust.sh at pinned versions, shared with the GitHub
 # mirror's .github/workflows/ci.yml. Forgejo ignores .github/ while this
 # directory exists, and GitHub ignores .forgejo/, so each forge runs only its own.
@@ -61,3 +61,43 @@ jobs:
 
       - name: Scan the history for secrets
         run: trufflehog git file://. --results=verified,unknown --fail --no-update
+
+  # The tray app (app/). Its window is checked first, with nothing but Node.
+  # Its shell links against WebKitGTK, so the job runs in a pinned Debian
+  # image and installs that distribution's development packages.
+  app:
+    needs: check
+    runs-on: docker
+    container:
+      image: node:24.23.0-bookworm
+    timeout-minutes: 30
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+
+      - name: Check that the image's Node is the pinned one
+        run: test "$(node --version)" = "v$(cat app/.node-version)"
+
+      - name: Enable the pinned pnpm
+        run: corepack enable
+
+      - name: Lint (app)
+        run: mise-tasks/lint-app
+
+      - name: Test and build (app)
+        run: mise-tasks/test-app
+
+      - name: Install the webview's development packages
+        run: scripts/install-webview-deps.sh
+
+      - name: Install the Rust toolchain
+        run: |
+          scripts/install-rust.sh "$RUNNER_TEMP/rust"
+          echo "$RUNNER_TEMP/rust/cargo/bin" >> "$GITHUB_PATH"
+          echo "RUSTUP_HOME=$RUNNER_TEMP/rust/rustup" >> "$GITHUB_ENV"
+          echo "CARGO_HOME=$RUNNER_TEMP/rust/cargo" >> "$GITHUB_ENV"
+
+      - name: Lint (app shell)
+        run: mise-tasks/lint-app-shell
+
+      - name: Test (app shell)
+        run: mise-tasks/test-app-shell
