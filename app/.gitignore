@@ -1,0 +1,8 @@
+node_modules/
+dist/
+src-tauri/target/
+# Written by tauri-build on every build.
+src-tauri/gen/
+# Screenshots are taken into docs/ on purpose; anything else Playwright leaves is not kept.
+test-results/
+screenshots/
