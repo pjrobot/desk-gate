@@ -97,3 +97,11 @@ jobs:
 
       - name: Test (app shell)
         run: mise-tasks/test-app-shell
+
+      - name: Install cargo-deny (with the other pinned tools)
+        run: |
+          scripts/install-ci-tools.sh "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+
+      - name: Audit the dependencies (app shell)
+        run: mise-tasks/deny-app
