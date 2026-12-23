@@ -1,0 +1,64 @@
+{
+  "gate": {
+    "kind": "status",
+    "status": {
+      "verdict": "blocked",
+      "since": 1797844290,
+      "reason": "GPU reset cooldown",
+      "clients": "192.0.2.10 ci-runner",
+      "gpu_fault": {
+        "at": 1797844290.0,
+        "cooldown_seconds": 1800
+      },
+      "override": {
+        "mode": "allow",
+        "until": 1797847920
+      }
+    },
+    "statusLine": "desk-gate: clients (192.0.2.10 ci-runner) blocked since Mon 09:11 - GPU reset cooldown",
+    "gpuDetail": "GPU reset at 09:11, cooling down until 09:41"
+  },
+  "history": [
+    {
+      "at": 1797844320,
+      "gate": {
+        "kind": "status",
+        "status": {
+          "verdict": "blocked",
+          "since": 1797844290,
+          "reason": "GPU reset cooldown",
+          "clients": "192.0.2.10 ci-runner",
+          "gpu_fault": {
+            "at": 1797844290.0,
+            "cooldown_seconds": 1800
+          },
+          "override": {
+            "mode": "allow",
+            "until": 1797847920
+          }
+        },
+        "statusLine": "desk-gate: clients (192.0.2.10 ci-runner) blocked since Mon 09:11 - GPU reset cooldown",
+        "gpuDetail": "GPU reset at 09:11, cooling down until 09:41"
+      }
+    },
+    {
+      "at": 1797844260,
+      "gate": {
+        "kind": "refused",
+        "message": "no state yet",
+        "statusLine": "desk-gate: no state yet"
+      }
+    },
+    {
+      "at": 1797844200,
+      "gate": {
+        "kind": "unreachable",
+        "cause": "not_running",
+        "message": "",
+        "statusLine": "desk-gate: watcher not running; clients blocked (if the table is loaded: sudo nft list table inet desk_gate)",
+        "socket": "/run/desk-gate/desk-gate.sock"
+      }
+    }
+  ],
+  "checkedAt": 1797844320
+}
