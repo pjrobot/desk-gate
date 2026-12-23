@@ -141,6 +141,10 @@ mise run check   # shellcheck and the bats suite; or mise-tasks/check without mi
 The tests replace `nft`, `ss`, `loginctl`, `journalctl` and the rest with stubs in
 `test/stub/`, so they need no root and change nothing on the machine.
 
+A rewrite in Rust is in progress beside the script, and is not released. To try it on a
+machine that already runs the script, and to go back, see
+[Trying the Rust version](docs/trying-the-rust-version.md).
+
 ## Licence
 
 [MIT](LICENSE).

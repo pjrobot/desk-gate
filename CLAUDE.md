@@ -10,7 +10,8 @@ There are two implementations in this repo for now:
 - **The Rust port** (`Cargo.toml`, `src/`, `tests/`, `packaging/linux/`), which will replace it.
   One binary with three roles: a privileged `daemon` that decides and enforces, an unprivileged
   `agent` in the person's session that reports idle, and the CLI. Linux only so far; nothing
-  installs or releases it yet.
+  is released yet. `mise run install-rust` installs it for a trial beside the script, under
+  its own names (`desk-gate-rs`); `docs/trying-the-rust-version.md` is the procedure.
 
 Until the port is released, a change in behaviour goes into both, and the state file's format
 and reason strings must stay the same in both.
@@ -25,6 +26,8 @@ mise run test-rust   # cargo test
 mise run check       # all four
 mise run test-netns  # the Rust daemon against real nftables, in a namespace (see below)
 mise run install     # the bash script, its unit and (if absent) config; PREFIX, DESTDIR
+mise run install-rust    # the Rust port for a trial, as desk-gate-rs; PREFIX, DESTDIR
+mise run uninstall-rust  # remove that again
 ```
 
 The tasks are plain POSIX `sh` scripts in `mise-tasks/`. CI runs them directly, and so can
@@ -48,6 +51,16 @@ change to `src/ruleset.rs`, `src/platform/linux/nft.rs` or `sockdiag.rs`.
 (sessions, memory, the kernel log, and with a number the idle source) and changes nothing. Use
 it to check a desktop or distribution before claiming it in the README.
 
+`desk-gate migrate-config [--from CONF] [--to TOML|-] [--force]` turns the bash version's
+`desk-gate.conf` into `desk-gate.toml` (`src/migrate.rs`). It reads the old file as text and
+never runs it: anything but a plain assignment is an error with its line number. A new setting
+in the script needs a row in its `SETTINGS` table, and a test fails until it has one.
+
+`mise-tasks/install-rust` must stay safe to read and run with sudo: no cargo as root, nothing
+started or enabled, nothing of the bash install replaced, and a drop-in that makes the two
+services conflict because they share the table and `/run/desk-gate`. `tests/install.rs` stages
+it into a temporary `DESTDIR` and pins the file list and modes.
+
 ## The Rust port's layout
 
 - **The logic compiles and is tested on any target, with no privileges.** `src/decide.rs` is
@@ -66,6 +79,7 @@ it to check a desktop or distribution before claiming it in the README.
   from where there is one. `tests/cli.rs` runs the real binary against the real loop and
   socket over fake backends.
 - **`packaging/linux/`** has the daemon's unit, the agent's user unit and the sysusers entry.
+  They name `/usr/local/bin/desk-gate`; the trial install rewrites that to `desk-gate-rs`.
 
 ## Releasing
 

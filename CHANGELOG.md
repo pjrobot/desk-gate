@@ -5,8 +5,8 @@
 ### The Rust port (not released; the bash script is still what installs)
 
 A rewrite in Rust sits beside the script: one binary that is a privileged daemon, an agent in
-the person's session, and the CLI. It is Linux only so far and nothing installs it yet. Where
-it differs from the script:
+the person's session, and the CLI. It is Linux only so far and not released. Where it differs
+from the script:
 
 - **The daemon no longer runs as the desktop's user.** It runs as its own system user with
   `CAP_NET_ADMIN` only, and reads sessions from logind over D-Bus. It watches whichever local
@@ -37,6 +37,15 @@ it differs from the script:
   no longer what reads them, so its other forms (`tomorrow`, `next week`) are not accepted.
 - **No pid or idle-flag file** in `/run/desk-gate`. The state, override and
   `gpu-reset-last-event` files are as before.
+- **`desk-gate migrate-config`** writes `desk-gate.toml` from an existing `desk-gate.conf`. It
+  reads the old file as text and does not run it, so it takes plain assignments only: a value
+  the old file computed (`$(...)`, `$VAR`) stops it with the line number and has to be carried
+  over by hand. It never overwrites a config without `--force`, leaves the old file in place,
+  and gives the new one the old one's mode.
+- **`mise run install-rust`** installs the port for a trial beside the script, as
+  `desk-gate-rs` with units `desk-gate-rs.service` and `desk-gate-rs-agent.service`. The two
+  services conflict, so only one enforces at a time, and it starts and enables nothing.
+  `mise run uninstall-rust` removes it. See `docs/trying-the-rust-version.md`.
 
 ## 0.1.0 (2026-12-22)
 
