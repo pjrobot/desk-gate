@@ -1,0 +1,294 @@
+//! Settings, read from `/etc/desk-gate/desk-gate.toml`.
+//!
+//! The names are the bash version's `DESK_GATE_*` settings, lower-cased and
+//! without the prefix. Every one is optional. An unknown key is an error, so
+//! a misspelt setting is noticed, not silently ignored.
+
+use std::fmt;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::path::Path;
+
+use serde::Deserialize;
+
+use crate::decide::Limits;
+
+pub const DEFAULT_PATH: &str = "/etc/desk-gate/desk-gate.toml";
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    /// TCP ports to gate.
+    pub ports: Vec<u16>,
+    /// Remote clients to gate: IPv4 or IPv6 addresses, not networks.
+    pub sources: Vec<IpAddr>,
+    /// Local users to gate, by name or numeric uid.
+    pub users: Vec<String>,
+    pub idle_minutes: u64,
+    pub poll_seconds: u64,
+    pub min_mem_available_mib: u64,
+    pub mem_resume_margin_mib: u64,
+    pub gpu_reset_cooldown_minutes: u64,
+    pub open_ttl: u64,
+    pub drain_seconds: u64,
+    pub heartbeat_minutes: u64,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            ports: vec![11434],
+            sources: Vec::new(),
+            users: Vec::new(),
+            idle_minutes: 10,
+            poll_seconds: 15,
+            min_mem_available_mib: 8192,
+            mem_resume_margin_mib: 2048,
+            gpu_reset_cooldown_minutes: 30,
+            open_ttl: 60,
+            drain_seconds: 120,
+            heartbeat_minutes: 60,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigError(pub String);
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+impl Config {
+    pub fn parse(text: &str) -> Result<Self, ConfigError> {
+        let config: Config = toml::from_str(text).map_err(|e| ConfigError(e.to_string()))?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    /// Reads `path`. A file that doesn't exist means the defaults, as with
+    /// the bash version; one that exists but can't be read or parsed is an
+    /// error, since guessing would gate nobody.
+    pub fn load(path: &Path) -> Result<Self, ConfigError> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => {
+                Self::parse(&text).map_err(|e| ConfigError(format!("{}: {e}", path.display())))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(ConfigError(format!("{}: {e}", path.display()))),
+        }
+    }
+
+    fn validate(&self) -> Result<(), ConfigError> {
+        let fail = |message: &str| Err(ConfigError(message.to_string()));
+        if self.ports.is_empty() {
+            return fail("ports must list at least one port");
+        }
+        if self.ports.contains(&0) {
+            return fail("ports: 0 is not a port");
+        }
+        if self.idle_minutes == 0 {
+            return fail("idle_minutes must be at least 1");
+        }
+        if self.poll_seconds == 0 {
+            return fail("poll_seconds must be at least 1");
+        }
+        // The allow is renewed once per poll. If it didn't outlive that, the
+        // gate would shut between renewals.
+        if self.open_ttl <= self.poll_seconds {
+            return fail("open_ttl must be longer than poll_seconds");
+        }
+        Ok(())
+    }
+
+    pub fn sources_v4(&self) -> Vec<Ipv4Addr> {
+        self.sources
+            .iter()
+            .filter_map(|ip| match ip {
+                IpAddr::V4(ip) => Some(*ip),
+                IpAddr::V6(_) => None,
+            })
+            .collect()
+    }
+
+    pub fn sources_v6(&self) -> Vec<Ipv6Addr> {
+        self.sources
+            .iter()
+            .filter_map(|ip| match ip {
+                IpAddr::V6(ip) => Some(*ip),
+                IpAddr::V4(_) => None,
+            })
+            .collect()
+    }
+
+    pub fn limits(&self) -> Limits {
+        Limits {
+            min_mem_mib: self.min_mem_available_mib,
+            mem_resume_margin_mib: self.mem_resume_margin_mib,
+            gpu_cooldown_seconds: self.gpu_reset_cooldown_minutes.saturating_mul(60),
+            idle_minutes: self.idle_minutes,
+        }
+    }
+
+    /// The gated clients as `status` names them: addresses, then users, as
+    /// configured.
+    pub fn clients(&self) -> String {
+        self.sources
+            .iter()
+            .map(ToString::to_string)
+            .chain(self.users.iter().cloned())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
+/// The uids of `users`, looked up in the text of `/etc/passwd`. A name that
+/// isn't there is skipped: a user that doesn't exist yet runs nothing, so
+/// there is nothing to gate. A number is taken as a uid as it stands.
+pub fn resolve_uids(users: &[String], passwd: &str) -> Vec<u32> {
+    let mut uids = Vec::new();
+    for user in users {
+        let uid = user.parse::<u32>().ok().or_else(|| {
+            passwd.lines().find_map(|line| {
+                let mut fields = line.split(':');
+                (fields.next()? == user).then_some(())?;
+                fields.nth(1)?.parse().ok()
+            })
+        });
+        if let Some(uid) = uid
+            && !uids.contains(&uid)
+        {
+            uids.push(uid);
+        }
+    }
+    uids
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_file_is_the_defaults() {
+        let config = Config::parse("").unwrap();
+        assert_eq!(config, Config::default());
+        assert_eq!(config.ports, [11434]);
+        assert_eq!(config.limits().gpu_cooldown_seconds, 1800);
+    }
+
+    #[test]
+    fn every_setting_can_be_set() {
+        let config = Config::parse(
+            r#"
+            ports = [11434, 3003]
+            sources = ["192.0.2.10", "2001:db8::10"]
+            users = ["ci-runner"]
+            idle_minutes = 7
+            poll_seconds = 5
+            min_mem_available_mib = 1
+            mem_resume_margin_mib = 2
+            gpu_reset_cooldown_minutes = 3
+            open_ttl = 45
+            drain_seconds = 0
+            heartbeat_minutes = 0
+            "#,
+        )
+        .unwrap();
+        assert_eq!(config.ports, [11434, 3003]);
+        assert_eq!(
+            config.sources_v4(),
+            ["192.0.2.10".parse::<Ipv4Addr>().unwrap()]
+        );
+        assert_eq!(
+            config.sources_v6(),
+            ["2001:db8::10".parse::<Ipv6Addr>().unwrap()]
+        );
+        assert_eq!(config.clients(), "192.0.2.10 2001:db8::10 ci-runner");
+        assert_eq!(config.limits().idle_minutes, 7);
+        assert_eq!(config.open_ttl, 45);
+    }
+
+    #[test]
+    fn the_example_file_parses_to_the_defaults() {
+        let example = include_str!("../desk-gate.toml.example");
+        assert_eq!(Config::parse(example).unwrap(), Config::default());
+        // Uncommented, every setting it documents is one the daemon knows,
+        // at the default the comment claims.
+        let uncommented: String = example
+            .lines()
+            .filter_map(|line| line.strip_prefix('#'))
+            .filter(|line| !line.starts_with(' ') && line.contains(" = "))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        assert_eq!(uncommented.lines().count(), 11);
+        assert_eq!(Config::parse(&uncommented).unwrap(), Config::default());
+    }
+
+    #[test]
+    fn a_misspelt_setting_is_an_error() {
+        let error = Config::parse("port = [11434]").unwrap_err();
+        assert!(error.0.contains("port"), "{error}");
+    }
+
+    #[test]
+    fn a_network_is_not_an_address() {
+        assert!(Config::parse(r#"sources = ["192.0.2.0/24"]"#).is_err());
+    }
+
+    #[test]
+    fn values_that_would_leave_the_gate_broken_are_refused() {
+        assert!(Config::parse("ports = []").is_err());
+        assert!(Config::parse("ports = [0]").is_err());
+        assert!(Config::parse("ports = [70000]").is_err());
+        assert!(Config::parse("poll_seconds = 0").is_err());
+        assert!(Config::parse("idle_minutes = 0").is_err());
+        assert!(Config::parse("open_ttl = 15").is_err());
+        assert!(Config::parse("open_ttl = 16").is_ok());
+    }
+
+    #[test]
+    fn a_missing_file_is_the_defaults_and_a_broken_one_is_an_error() {
+        let dir = std::env::temp_dir().join(format!("desk-gate-config-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(
+            Config::load(&dir.join("absent.toml")).unwrap(),
+            Config::default()
+        );
+        let broken = dir.join("broken.toml");
+        std::fs::write(&broken, "ports = ").unwrap();
+        assert!(Config::load(&broken).unwrap_err().0.contains("broken.toml"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // load.bats: "load gates existing users by uid and skips missing ones".
+    #[test]
+    fn users_are_looked_up_and_missing_ones_skipped() {
+        let passwd =
+            "root:x:0:0::/root:/bin/sh\nci-runner:x:947:947::/var/lib/ci:/usr/bin/nologin\n";
+        let users = ["ci-runner".to_string(), "nosuchuser".to_string()];
+        assert_eq!(resolve_uids(&users, passwd), [947]);
+    }
+
+    #[test]
+    fn a_number_is_a_uid_and_duplicates_collapse() {
+        let passwd = "ci-runner:x:947:947::/:/bin/sh\n";
+        let users = [
+            "947".to_string(),
+            "ci-runner".to_string(),
+            "1500".to_string(),
+        ];
+        assert_eq!(resolve_uids(&users, passwd), [947, 1500]);
+    }
+
+    #[test]
+    fn a_name_that_only_starts_like_another_does_not_match() {
+        let passwd = "ci-runner-old:x:900:900::/:/bin/sh\n";
+        assert_eq!(
+            resolve_uids(&["ci-runner".to_string()], passwd),
+            Vec::<u32>::new()
+        );
+    }
+}
