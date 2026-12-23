@@ -1,14 +1,34 @@
 #!/bin/sh
-#MISE description="Install desk-gate, its systemd unit and (if absent) a commented config"
-# Works without mise too: sudo mise-tasks/install. DESTDIR stages the install.
-# The unit's ExecStart paths assume the default PREFIX of /usr/local.
+#MISE description="Install desk-gate from this checkout: the program, its units, completions and (if absent) a config"
+# Works without mise too: sudo mise-tasks/install. PREFIX (default /usr/local)
+# and DESTDIR are passed on.
+#
+# It stages the same tree a release tarball holds (scripts/dist.sh) and runs
+# that tree's install.sh, so a checkout and a release install the same way:
+# read packaging/linux/install.sh for what goes where. Nothing is started or
+# enabled; it prints the commands that do.
+#
+# It never runs cargo as root. Build first as yourself
+# (`cargo build --release --locked`), or run this as yourself with DESTDIR
+# set. DESK_GATE_BIN names a binary built elsewhere.
 set -eu
 cd "$(dirname "$0")/.."
-prefix="${PREFIX:-/usr/local}"
-root="${DESTDIR:-}"
-install -d "$root$prefix/bin" "$root/etc/systemd/system" "$root/etc/desk-gate"
-install -m 0755 desk-gate "$root$prefix/bin/desk-gate"
-install -m 0644 systemd/desk-gate.service "$root/etc/systemd/system/desk-gate.service"
-if [ ! -e "$root/etc/desk-gate/desk-gate.conf" ]; then
-    install -m 0644 desk-gate.conf.example "$root/etc/desk-gate/desk-gate.conf"
+bin="${DESK_GATE_BIN:-target/release/desk-gate}"
+
+if [ -z "${DESK_GATE_BIN:-}" ]; then
+    if [ "$(id -u)" = 0 ]; then
+        if [ ! -x "$bin" ]; then
+            echo "install: $bin is not built, and cargo is not run as root." >&2
+            echo "Run 'cargo build --release --locked' as yourself, then this again." >&2
+            exit 1
+        fi
+    else
+        cargo build --release --locked
+    fi
 fi
+[ -x "$bin" ] || { echo "install: $bin: not an executable" >&2; exit 1; }
+
+stage="$(mktemp -d)"
+trap 'rm -rf "$stage"' EXIT
+tree="$(scripts/dist.sh "$bin" "$(uname -m)" "$stage")"
+"$tree/install.sh"

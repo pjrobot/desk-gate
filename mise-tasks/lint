@@ -5,4 +5,5 @@ set -eu
 cd "$(dirname "$0")/.."
 shellcheck -s bash desk-gate test/stub/journalctl test/helper.bash test/*.bats
 shellcheck -s sh test/stub/id test/stub/loginctl test/stub/nft test/stub/ss test/stub/swayidle \
-    test/stub/systemctl scripts/install-ci-tools.sh scripts/install-rust.sh test/netns/run mise-tasks/*
+    test/stub/systemctl scripts/install-ci-tools.sh scripts/install-rust.sh scripts/dist.sh \
+    packaging/linux/install.sh packaging/linux/uninstall.sh test/netns/run mise-tasks/*

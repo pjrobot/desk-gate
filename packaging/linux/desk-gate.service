@@ -1,5 +1,5 @@
-# The Rust daemon's unit. Not installed by anything yet: the released
-# desk-gate is still the bash script, whose unit is systemd/desk-gate.service.
+# desk-gate's daemon. install.sh puts it in /etc/systemd/system/ and rewrites
+# /usr/local/bin to its PREFIX.
 [Unit]
 Description=desk-gate (keep automated clients off GPU services while the desktop is in use)
 Documentation=https://github.com/pjrobot/desk-gate
