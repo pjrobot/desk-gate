@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Controls } from "@/components/Controls.tsx";
-import { Footer } from "@/components/Footer.tsx";
+import { Details } from "@/components/Footer.tsx";
 import { Gated } from "@/components/Gated.tsx";
 import { History } from "@/components/History.tsx";
-import { ActionError, OverrideBanner, SafetyNote } from "@/components/Notices.tsx";
+import { ActionError, GateNotice } from "@/components/Notices.tsx";
 import { StatusCard } from "@/components/StatusCard.tsx";
 import { backend, type Unlisten } from "@/lib/backend.ts";
 import { describe, describeChange } from "@/lib/describe.ts";
@@ -91,28 +91,28 @@ export function App() {
   );
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-xl flex-col gap-3 p-3">
+    <main className="mx-auto flex min-h-screen max-w-xl flex-col gap-2 p-2">
       <StatusCard view={view} />
       {error && <ActionError message={error} onDismiss={() => setError(null)} />}
-      {view.safety && <SafetyNote notice={view.safety} />}
-      {view.override && (
-        <OverrideBanner
-          override={view.override}
-          busy={busy}
-          onCancel={() => act({ action: "auto" })}
-        />
-      )}
-      {view.canOverride && (
-        <Controls busy={busy} canGoAutomatic={view.canGoAutomatic} onAct={act} />
-      )}
-      {view.gated && <Gated gated={view.gated} />}
-      <History changes={changes} />
-      <Footer
-        startsAtLogin={startsAtLogin}
-        onStartsAtLogin={changeStartsAtLogin}
-        version={version}
-        statusLine={view.statusLine}
+      <GateNotice
+        override={view.override}
+        safety={view.safety}
+        busy={busy}
+        onCancel={() => act({ action: "auto" })}
       />
+      {view.canOverride && (
+        <Controls busy={busy} offerAutomatic={view.canGoAutomatic && !view.override} onAct={act} />
+      )}
+      <div className="rounded-card border border-border bg-surface">
+        {view.gated && <Gated gated={view.gated} />}
+        <History changes={changes} />
+        <Details
+          startsAtLogin={startsAtLogin}
+          onStartsAtLogin={changeStartsAtLogin}
+          version={version}
+          statusLine={view.statusLine}
+        />
+      </div>
     </main>
   );
 }

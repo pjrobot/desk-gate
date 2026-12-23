@@ -88,12 +88,10 @@ suite("an override", () => {
     const shown = view(GATES.override_allow);
     expect(shown.icon).toBe("override_allow");
     expect(shown.headline).toBe("Clients are allowed");
-    expect(shown.explanation).toBe(
-      "An override is letting clients in, whether or not the desk is in use.",
-    );
+    expect(shown.explanation).toBe("An override is letting clients in.");
     expect(shown.override).toEqual({
       mode: "allow",
-      text: "Clients are allowed until 19:02",
+      text: "Allowed until 19:02",
       left: "42 minutes left",
       waiting: false,
     });
@@ -110,16 +108,14 @@ suite("an override", () => {
   it("without an end lasts until the person says", () => {
     expect(view(GATES.override_allow_open).override).toEqual({
       mode: "allow",
-      text: "Clients are allowed until you say otherwise",
+      text: "Allowed until you say",
       left: null,
       waiting: false,
     });
     const block = view(GATES.override_block);
     expect(block.icon).toBe("override_block");
-    expect(block.explanation).toBe(
-      "An override is keeping clients out, even while the desk is free.",
-    );
-    expect(block.override?.text).toBe("Clients are blocked until you say otherwise");
+    expect(block.explanation).toBe("An override is keeping clients out.");
+    expect(block.override?.text).toBe("Blocked until you say");
   });
 
   it("names the day when it ends on another one", () => {
@@ -129,7 +125,7 @@ suite("an override", () => {
       override: { mode: "allow", until: NOW + 2 * 86_400 },
     });
     expect(view(long).override).toMatchObject({
-      text: "Clients are allowed until Wed 18:20",
+      text: "Allowed until Wed 18:20",
       left: "2 days left",
     });
   });
@@ -137,14 +133,14 @@ suite("an override", () => {
   it("from a daemon that gives only a time of day ends at the next such time", () => {
     expect(view(GATES.override_legacy).override).toEqual({
       mode: "allow",
-      text: "Clients are allowed until 19:02",
+      text: "Allowed until 19:02",
       left: "42 minutes left",
       waiting: false,
     });
     const tomorrow = withStatus({ verdict: "blocked", reason: "override until 09:00" });
     expect(view(tomorrow).override).toMatchObject({
       mode: "block",
-      text: "Clients are blocked until tomorrow 09:00",
+      text: "Blocked until tomorrow 09:00",
     });
   });
 
@@ -156,7 +152,7 @@ suite("an override", () => {
         override: { mode: "allow", until: NOW + 6 * 3600 },
       }),
     );
-    expect(shown.override?.text).toBe("Clients are allowed until tomorrow 00:20");
+    expect(shown.override?.text).toBe("Allowed until tomorrow 00:20");
   });
 });
 
@@ -166,7 +162,7 @@ suite("a safety rule", () => {
       const shown = view(gate);
       expect(shown.icon).toBe("safety");
       expect(shown.tone).toBe("safety");
-      expect(shown.headline).toBe("Clients are blocked by a safety rule");
+      expect(shown.headline).toBe("Blocked by a safety rule");
     }
   });
 
@@ -174,8 +170,8 @@ suite("a safety rule", () => {
     const shown = view(GATES.memory_low);
     expect(shown.explanation).toBe("Available memory is below the floor of 8192 MiB.");
     expect(shown.safety).toEqual({
-      title: "Safety rules come first",
-      body: "The memory floor and the GPU cooldown come before any override, so an allow will not open the gate while this lasts.",
+      title: "Safety rules come first.",
+      body: "An allow will not open the gate while this lasts.",
     });
     expect(shown.override).toBeNull();
     // An older daemon may be holding an override it cannot report.
@@ -184,7 +180,7 @@ suite("a safety rule", () => {
 
   it("gives the cooldown's times", () => {
     expect(view(GATES.gpu_cooldown).explanation).toBe(
-      "The GPU was reset at 18:08. Clients stay out until 18:38 (19 minutes left), and a new fault extends that.",
+      "The GPU was reset at 18:08. Clients stay out until 18:38 (19 minutes left).",
     );
     expect(view(withStatus({ reason: "GPU reset cooldown" })).explanation).toBe(
       "The GPU was reset recently. Clients stay out until the cooldown ends.",
@@ -193,7 +189,7 @@ suite("a safety rule", () => {
 
   it("explains an allow that is waiting behind it", () => {
     const shown = view(GATES.gpu_cooldown_waiting);
-    expect(shown.headline).toBe("Clients are blocked by a safety rule");
+    expect(shown.headline).toBe("Blocked by a safety rule");
     expect(shown.override).toEqual({
       mode: "allow",
       text: "An allow is set until 22:20",
@@ -201,8 +197,8 @@ suite("a safety rule", () => {
       waiting: true,
     });
     expect(shown.safety).toEqual({
-      title: "Your allow is waiting",
-      body: "The memory floor and the GPU cooldown come before any override. Clients are let in when this clears, if the allow has not run out by then.",
+      title: "Your allow is waiting.",
+      body: "Safety rules come before overrides: clients are let in when this clears, if the allow has not run out.",
     });
   });
 
@@ -210,8 +206,8 @@ suite("a safety rule", () => {
     const shown = view(
       withStatus({ reason: "available memory below 8192 MiB", override: { mode: "block" } }),
     );
-    expect(shown.override).toMatchObject({ waiting: false, text: /^Clients are blocked/ });
-    expect(shown.safety?.title).toBe("Safety rules come first");
+    expect(shown.override).toMatchObject({ waiting: false, text: /^Blocked until/ });
+    expect(shown.safety?.title).toBe("Safety rules come first.");
   });
 });
 
@@ -324,12 +320,11 @@ suite("what the shell sends", () => {
   it("is read as the shell means it", () => {
     expect(view(state.gate, at)).toMatchObject({
       icon: "safety",
-      headline: "Clients are blocked by a safety rule",
-      explanation:
-        "The GPU was reset at 09:11. Clients stay out until 09:41 (30 minutes left), and a new fault extends that.",
+      headline: "Blocked by a safety rule",
+      explanation: "The GPU was reset at 09:11. Clients stay out until 09:41 (30 minutes left).",
       duration: "Blocked for less than a minute, since 09:11",
       override: { mode: "allow", text: "An allow is set until 10:12", waiting: true },
-      safety: { title: "Your allow is waiting" },
+      safety: { title: "Your allow is waiting." },
       gated: { addresses: ["192.0.2.10"], users: ["ci-runner"] },
       statusLine:
         "desk-gate: clients (192.0.2.10 ci-runner) blocked since Mon 09:11 - GPU reset cooldown",

@@ -106,12 +106,12 @@ function explain(reason: Reason, status: Status, now: number, zone: Zone): strin
       const fault = status.gpu_fault;
       if (!fault) return "The GPU was reset recently. Clients stay out until the cooldown ends.";
       const until = Math.round(fault.at + fault.cooldown_seconds);
-      return `The GPU was reset at ${moment(Math.floor(fault.at), now, zone)}. Clients stay out until ${moment(until, now, zone)} (${remaining(until - now)}), and a new fault extends that.`;
+      return `The GPU was reset at ${moment(Math.floor(fault.at), now, zone)}. Clients stay out until ${moment(until, now, zone)} (${remaining(until - now)}).`;
     }
     case "override":
       return status.verdict === "allowed"
-        ? "An override is letting clients in, whether or not the desk is in use."
-        : "An override is keeping clients out, even while the desk is free.";
+        ? "An override is letting clients in."
+        : "An override is keeping clients out.";
     case "stopped":
       return "The daemon has stopped, and closed the gate as it went.";
     case "other":
@@ -139,28 +139,26 @@ function overrideView(
     return null;
   }
   const waiting = safety && mode === "allow";
-  const doing = mode === "allow" ? "allowed" : "blocked";
-  const end = until === null ? "until you say otherwise" : `until ${moment(until, now, zone)}`;
+  const doing = mode === "allow" ? "Allowed" : "Blocked";
+  const end = until === null ? "until you say" : `until ${moment(until, now, zone)}`;
   return {
     mode,
-    text: waiting ? `An allow is set ${end}` : `Clients are ${doing} ${end}`,
+    text: waiting ? `An allow is set ${end}` : `${doing} ${end}`,
     left: until === null ? null : remaining(until - now),
     waiting,
   };
 }
 
-const RULES = "The memory floor and the GPU cooldown come before any override";
-
 function safetyNotice(override: OverrideView | null): Notice {
   if (override?.waiting) {
     return {
-      title: "Your allow is waiting",
-      body: `${RULES}. Clients are let in when this clears, if the allow has not run out by then.`,
+      title: "Your allow is waiting.",
+      body: "Safety rules come before overrides: clients are let in when this clears, if the allow has not run out.",
     };
   }
   return {
-    title: "Safety rules come first",
-    body: `${RULES}, so an allow will not open the gate while this lasts.`,
+    title: "Safety rules come first.",
+    body: "An allow will not open the gate while this lasts.",
   };
 }
 
@@ -261,7 +259,7 @@ export function describe(gate: Gate | null, now: number, zone: Zone): View {
     icon: trayState(status.verdict, status.reason),
     tone: safety ? "safety" : allowed ? "allowed" : "blocked",
     headline: safety
-      ? "Clients are blocked by a safety rule"
+      ? "Blocked by a safety rule"
       : `Clients are ${allowed ? "allowed" : "blocked"}`,
     explanation: explain(reason, status, now, zone),
     duration: `${verdict} for ${elapsed(now - status.since)}, since ${moment(status.since, now, zone)}`,

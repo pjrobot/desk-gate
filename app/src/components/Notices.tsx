@@ -2,47 +2,53 @@ import { cx } from "@/lib/cx.ts";
 import type { Notice, OverrideView } from "@/lib/describe.ts";
 import { Button } from "./Button.tsx";
 
-const FRAME = "rounded-card border p-4";
+const FRAME = "rounded-card border p-3";
 
-/** Why an allow is not opening the gate. */
-export function SafetyNote({ notice }: { notice: Notice }) {
-  return (
-    <section aria-label="Safety rule" className={cx(FRAME, "border-safety bg-safety-tint")}>
-      <h2 className="text-sm font-semibold text-safety">{notice.title}</h2>
-      <p className="mt-1 text-sm text-fg">{notice.body}</p>
-    </section>
-  );
-}
-
-/** The override in force, how long it has left, and the way out of it. */
-export function OverrideBanner({
+/**
+ * The override in force and the way out of it, and, under a safety rule, why an allow is not
+ * opening the gate. One notice carries both, so that "Back to automatic" is offered once.
+ */
+export function GateNotice({
   override,
+  safety,
   busy,
   onCancel,
 }: {
-  override: OverrideView;
+  override: OverrideView | null;
+  safety: Notice | null;
   busy: boolean;
   onCancel: () => void;
 }) {
-  const tone = override.waiting
+  if (!override && !safety) return null;
+  const tone = safety
     ? "border-safety bg-safety-tint"
-    : override.mode === "allow"
+    : override?.mode === "allow"
       ? "border-allowed bg-allowed-tint"
       : "border-blocked bg-blocked-tint";
   return (
-    <section aria-label="Override" className={cx(FRAME, tone)}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-fg">
-            {override.waiting ? "Override, waiting" : "Override"}
-          </h2>
-          <p className="text-sm text-fg">{override.text}</p>
-          {override.left && <p className="text-sm text-muted tabular-nums">{override.left}</p>}
+    <section aria-label={safety ? "Safety rule" : "Override"} className={cx(FRAME, tone)}>
+      {safety && (
+        <div className="text-sm text-fg">
+          <h2 className="inline font-semibold text-safety">{safety.title}</h2>{" "}
+          <p className="inline">{safety.body}</p>
         </div>
-        <Button kind="primary" disabled={busy} onClick={onCancel}>
-          Back to automatic
-        </Button>
-      </div>
+      )}
+      {override && (
+        <div
+          className={cx(
+            "flex flex-wrap items-center justify-between gap-x-3 gap-y-2",
+            safety && "mt-2",
+          )}
+        >
+          <div className="min-w-0">
+            <p className={cx("text-sm text-fg", !safety && "font-semibold")}>{override.text}</p>
+            {override.left && <p className="text-xs text-muted tabular-nums">{override.left}</p>}
+          </div>
+          <Button kind="primary" disabled={busy} onClick={onCancel}>
+            Back to automatic
+          </Button>
+        </div>
+      )}
     </section>
   );
 }
@@ -54,7 +60,7 @@ export function ActionError({ message, onDismiss }: { message: string; onDismiss
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-semibold text-blocked">The override was not applied</h2>
-          <p className="mt-1 break-words text-sm text-fg">{message}</p>
+          <p className="break-words text-sm text-fg">{message}</p>
         </div>
         <Button onClick={onDismiss}>Dismiss</Button>
       </div>

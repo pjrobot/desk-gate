@@ -17,7 +17,7 @@ const out = resolve(process.argv[2] ?? "screenshots");
 mkdirSync(out, { recursive: true });
 
 /** The window's default size, and the smallest it can be made. */
-const SIZES = { default: { width: 400, height: 640 }, small: { width: 320, height: 360 } };
+const SIZES = { default: { width: 380, height: 560 }, small: { width: 320, height: 360 } };
 
 const server = await createServer({ server: { port: 0, strictPort: false }, logLevel: "warn" });
 await server.listen();
@@ -42,9 +42,32 @@ try {
       await page.goto(`${base}?${query}&theme=${theme}`);
       await page.getByRole("heading", { level: 1 }).waitFor();
       await page.screenshot({ path: resolve(out, `${file}-${theme}.png`), fullPage });
+      // The content's own height: the page itself is never shorter than the window.
+      return page.evaluate(() => {
+        const main = document.querySelector("main");
+        const last = main?.lastElementChild?.getBoundingClientRect().bottom ?? 0;
+        return Math.ceil(
+          last + (main ? Number.parseFloat(getComputedStyle(main).paddingBottom) : 0),
+        );
+      });
     };
 
-    for (const scene of SCENE_NAMES) await shoot(`scene=${scene}`, scene);
+    // Each scene, and how tall it is: the window is meant to show it without scrolling.
+    for (const scene of SCENE_NAMES) {
+      const height = await shoot(`scene=${scene}`, scene);
+      if (theme === "light") {
+        const fits = height <= SIZES.default.height ? "fits" : "scrolls";
+        console.log(`${scene.padEnd(22)} ${String(height).padStart(4)}px  ${fits}`);
+      }
+    }
+
+    // The parts that are folded away, each opened in turn.
+    for (const fold of ["Who is gated", "Recent changes", "Settings and details"]) {
+      await page.goto(`${base}?scene=in_use&theme=${theme}`);
+      await page.getByText(fold, { exact: true }).click();
+      const file = `open-${fold.toLowerCase().replaceAll(" ", "-")}-${theme}.png`;
+      await page.screenshot({ path: resolve(out, file), fullPage: true });
+    }
 
     // An override the daemon turns down, in its own words.
     await page.goto(`${base}?scene=in_use&refuse&theme=${theme}`);
