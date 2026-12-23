@@ -1,0 +1,7 @@
+# The toolchain every build and check uses, here and in CI. rustup installs it
+# on first use; scripts/install-rust.sh reads the channel for CI.
+[toolchain]
+# renovate: datasource=github-releases depName=rust-lang/rust
+channel = "1.99.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
