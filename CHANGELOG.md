@@ -14,6 +14,15 @@
   0.1 it met 0.1's table, whose sets have other names, and the stop was reported as failed
   (nothing was let in). It now reloads the table blocked, as the daemon does, and says so.
   The same goes for no table at all.
+- **A first part of the Windows backend**, not usable yet: there is no service to run the
+  daemon, and `daemon`, `load` and `close` say so on Windows. What is there: the gate as
+  Windows Filtering Platform filters (a persistent block with a boot-time twin, and a permit
+  that Windows deletes when the daemon's process ends), the session and memory probes, the
+  idle source, and a named pipe in place of the socket, with the peer's identity taken from
+  the pipe. `status`, `allow`, `block`, `auto`, `agent` and `probe` are built for Windows.
+  Nothing changes on Linux. The README's requirements table says what has been run.
+- **The tray app reaches the daemon's named pipe on Windows.** Compiled and tested against a
+  stand-in there; never run against a daemon.
 - **`status` over the socket names the override in force**, with its mode and when it ends,
   also while the memory floor or the GPU cooldown comes before it. The state file and the
   reason strings are unchanged.
