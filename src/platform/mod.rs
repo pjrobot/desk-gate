@@ -63,6 +63,28 @@ pub trait Enforcer {
     fn connections(&mut self) -> Result<usize>;
 }
 
+/// Shuts the gate from outside the daemon: the `close` command, which the
+/// unit runs after the daemon has stopped. It cannot assume the enforcement
+/// in place is this version's. After an upgrade it is the old version's,
+/// after another tool flushed the firewall it is nothing at all, and an
+/// update of something that is not there fails. Then the enforcement is put
+/// in place afresh, blocked, which is what the daemon does in the same case,
+/// and the gate is shut in that. `say` is told why.
+pub fn close_or_reload<E: Enforcer + ?Sized>(
+    enforcer: &mut E,
+    drain: Duration,
+    say: &dyn Fn(&str),
+) -> Result<()> {
+    let Err(first) = enforcer.close(drain) else {
+        return Ok(());
+    };
+    say(&format!(
+        "the gate could not be shut as it stands ({first}); reloading it blocked"
+    ));
+    enforcer.load_blocked()?;
+    enforcer.close(drain)
+}
+
 /// The login sessions: is someone at the desk, is it locked, is it on screen.
 pub trait SessionProbe {
     /// The session the decision is about; `None` when there is no graphical
@@ -93,4 +115,84 @@ pub trait GpuFaultProbe {
     /// means faults can't be watched for just now; the last one known still
     /// counts.
     fn last_fault(&mut self) -> Result<Option<f64>>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// An enforcer whose `close` fails until the enforcement has been
+    /// loaded, as nft does against a table that is not this version's.
+    struct Foreign {
+        loaded: bool,
+        loadable: bool,
+        calls: Vec<String>,
+    }
+
+    impl Enforcer for Foreign {
+        fn load_blocked(&mut self) -> Result<()> {
+            self.calls.push("load".to_string());
+            if !self.loadable {
+                return Err(BackendError::new("Operation not permitted"));
+            }
+            self.loaded = true;
+            Ok(())
+        }
+        fn hold_open(&mut self) -> Result<()> {
+            unreachable!("closing never opens the gate")
+        }
+        fn close(&mut self, drain: Duration) -> Result<()> {
+            self.calls.push(format!("close {}", drain.as_secs()));
+            if self.loaded {
+                Ok(())
+            } else {
+                Err(BackendError::new("No such file or directory"))
+            }
+        }
+        fn connections(&mut self) -> Result<usize> {
+            Ok(0)
+        }
+    }
+
+    fn closing(loaded: bool, loadable: bool) -> (Result<()>, Vec<String>, Vec<String>) {
+        let mut enforcer = Foreign {
+            loaded,
+            loadable,
+            calls: Vec::new(),
+        };
+        let said = RefCell::new(Vec::new());
+        let result = close_or_reload(&mut enforcer, Duration::from_secs(120), &|line| {
+            said.borrow_mut().push(line.to_string());
+        });
+        (result, enforcer.calls, said.into_inner())
+    }
+
+    #[test]
+    fn closing_what_this_version_loaded_is_one_step_and_says_nothing() {
+        let (result, calls, said) = closing(true, true);
+        assert_eq!(result, Ok(()));
+        assert_eq!(calls, ["close 120"]);
+        assert!(said.is_empty());
+    }
+
+    // Seen upgrading from 0.1: the unit's `close` met 0.1's table, whose sets
+    // have other names, and the stop was reported as failed.
+    #[test]
+    fn closing_enforcement_that_is_not_this_versions_reloads_it_blocked() {
+        let (result, calls, said) = closing(false, true);
+        assert_eq!(result, Ok(()));
+        // Loaded blocked, then closed with the drain it was asked for.
+        assert_eq!(calls, ["close 120", "load", "close 120"]);
+        assert_eq!(said.len(), 1);
+        assert!(said[0].contains("No such file or directory"), "{said:?}");
+        assert!(said[0].contains("reloading it blocked"), "{said:?}");
+    }
+
+    #[test]
+    fn a_reload_that_fails_is_the_error() {
+        let (result, calls, _) = closing(false, false);
+        assert_eq!(result, Err(BackendError::new("Operation not permitted")));
+        assert_eq!(calls, ["close 120", "load"]);
+    }
 }

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`desk-gate close` no longer fails against a firewall table that is not this
+  version's.** The unit runs it after the daemon stops. On the restart that upgrades from
+  0.1 it met 0.1's table, whose sets have other names, and the stop was reported as failed
+  (nothing was let in). It now reloads the table blocked, as the daemon does, and says so.
+  The same goes for no table at all.
 - **`status` over the socket names the override in force**, with its mode and when it ends,
   also while the memory floor or the GPU cooldown comes before it. The state file and the
   reason strings are unchanged.

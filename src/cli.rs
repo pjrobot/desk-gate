@@ -22,7 +22,7 @@ use crate::platform::linux::journal::KernelLog;
 use crate::platform::linux::logind::{self, Logind};
 use crate::platform::linux::nft::NftEnforcer;
 use crate::platform::linux::{ProcMeminfo, idle, notify, own_uid};
-use crate::platform::{Enforcer, GpuFaultProbe, MemoryProbe};
+use crate::platform::{Enforcer, GpuFaultProbe, MemoryProbe, close_or_reload};
 use crate::protocol::{Request, Response};
 use crate::ruleset::Gate;
 use crate::server::{self, Client};
@@ -143,7 +143,8 @@ hand. Needs CAP_NET_ADMIN: run it with sudo.
 Refuses new connections from the gated clients at once, and leaves their
 established ones drain_seconds before they are reset. A running daemon opens
 the gate again on its next tick if the desk is free: use `desk-gate block` to
-keep it shut. Needs CAP_NET_ADMIN: run it with sudo.
+keep it shut. If the table is missing, or is another version's, it is loaded
+afresh with the clients blocked. Needs CAP_NET_ADMIN: run it with sudo.
 ",
     },
     CommandHelp {
@@ -342,7 +343,7 @@ pub fn main(args: &[String]) -> ExitCode {
                     // What is left of a drain is not known here; give the
                     // full time.
                     let drain = enforcer_drain();
-                    enforcer.close(drain)
+                    close_or_reload(enforcer, drain, &|line| eprintln!("desk-gate: {line}"))
                 })
             }
             "probe" => {
