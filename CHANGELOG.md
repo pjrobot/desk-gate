@@ -9,7 +9,6 @@
   daemon for overrides. It is a client of the socket, with no privileges of its own; see
   `docs/tray-app.md`.
 
-## 0.2.0 (unreleased)
 ## 0.2.0-rc.2 (2026-12-24)
 
 - **`status --json` has `desk`**: whether the desk alone would let the clients in

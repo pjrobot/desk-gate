@@ -302,6 +302,7 @@ pub(crate) mod tests {
             reason: reason.to_string(),
             clients: "192.0.2.10 ci-runner".to_string(),
             gpu_fault: None,
+            desk: None,
             override_: None,
         }
     }
