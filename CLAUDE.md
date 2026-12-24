@@ -5,7 +5,8 @@ while someone is using it. This file is for anyone (person or agent) changing it
 
 It is one Rust binary with three roles: a privileged `daemon` that decides and enforces, an
 unprivileged `agent` in the person's session that reports idle, and the CLI. Linux only so
-far. The Windows backend is part-built (see "Windows" below) and macOS is planned. Release
+far, as released. The Windows backend is in the source, unreleased and run only in CI (see
+"Windows" below), and macOS is planned. Release
 0.1 was a bash script, retired in 0.2; it is in the `v0.1.0` tag, and `migrate-config` still
 reads its config.
 
@@ -122,12 +123,16 @@ Use it to check a desktop or distribution before claiming it in the README or in
 
 ## Windows
 
-Part-built, and not released. `src/platform/windows/` has the backends, each small enough
-to read: `wfp.rs` (the `Enforcer`, as Windows Filtering Platform filters; its head says how
-the gate fails closed), `sessions.rs`, `idle.rs`, `tcp.rs`, `pipe.rs` (the named pipe that
-stands where the socket does) and `identity.rs` (accounts as the numbers the logic uses).
-There is no Windows service yet, so nothing runs the daemon: `daemon`, `load` and `close`
-say so. The design is the forge's issue 7.
+Not released, and never run on a real desktop. `src/platform/windows/` has the backends,
+each small enough to read: `wfp.rs` (the `Enforcer`, as Windows Filtering Platform filters;
+its head says how the gate fails closed), `sessions.rs`, `idle.rs`, `tcp.rs`, `pipe.rs` (the
+named pipe that stands where the socket does), `identity.rs` (accounts as the numbers the
+logic uses), `secure.rs` (the directory only SYSTEM and administrators can write),
+`service.rs` (the service control manager: install, start, stop, and the dispatcher the
+service runs under), `agents.rs` (the agent the service starts in each logged-in session),
+`console.rs` (Ctrl-C for the daemon in the foreground) and `process.rs` (tests only: a child
+with or without administrator rights). `src/cli/windows.rs` puts them together: `daemon`,
+`service`, `load`, `close`, `probe`. The design is the forge's issue 7.
 
 - **It is built and tested only in the mirror's CI** (`windows`, `windows-app`), on a runner
   with administrator rights. Push the branch, wait for the mirror, then
@@ -144,6 +149,33 @@ say so. The design is the forge's issue 7.
 - **`identity.rs` is where SIDs become numbers.** 0 is a process with the Administrators
   group enabled, which stands where root does in `control.rs`. The numbers last as long as
   the process and are never stored.
+- **The desk user's agent may be elevated.** With UAC off, or as the built-in Administrator,
+  everything that user runs has the Administrators group enabled. So the pipe gives a `Who`
+  (the account's number, and whether it is an administrator), and `Who::uid` answers 0 only
+  for an administrator who is not the account at the desk. The daemon's session probe tells
+  `identity.rs` who is at the desk on every tick. `control.rs` knows none of this.
+- **The service is LocalSystem, on purpose.** The firewall engine's default access lets
+  administrators and a few named services add filters, not LocalService or NetworkService,
+  and starting the agent in a session (`WTSQueryUserToken`) needs LocalSystem. Its
+  privileges are cut down to the list in `service.rs`.
+- **It reports running only when the gate is in place**: filters loaded, pipe listening,
+  first verdict written. The control handler does nothing but send on a channel; never
+  block or lock in it.
+- **`C:\ProgramData\desk-gate` is trusted only by its owner and access list.** `secure.rs`
+  makes it, or takes an existing one only if SYSTEM or the Administrators group owns it, and
+  resets its access list. The config and the override file are read only if such an owner
+  owns them. ProgramData lets any user create directories, so do not skip these checks.
+- **A stop or a crash cuts established connections at once**, unlike Linux: the drain filter
+  lives in the dynamic session, which ends with the process. Moving it out of the session
+  would mean a filter that outlives a dead daemon, so it would need its own expiry first.
+- **The agent started by the service runs with `--service`** and ends when the daemon goes
+  away, so a restarted service does not collect agents. `agents.rs` is re-run every tick.
+- **The service tests change the machine** (the real service name, the real ProgramData
+  directory, the installed filter keys), so they run only with
+  `DESK_GATE_TEST_SERVICE=required`, which CI sets; anywhere else they print `SKIPPED`.
+  `DESK_GATE_TEST_CTRL_BREAK` and `DESK_GATE_TEST_SESSION_CHANGE` make the two steps a
+  machine may not allow into failures. They run the built `desk-gate.exe` beside the test
+  binary, and an "ordinary user" in them is this account with a restricted token.
 - **FFI is `windows-sys` declarations and nothing else.** `unsafe` is denied crate-wide; each
   call sits in a small function with `#[allow(unsafe_code)]` and a `SAFETY` comment. Keep
   parsing out of those functions (`tcp.rs` reads the table as bytes in safe code).
@@ -206,7 +238,9 @@ when a tag arrives there.
   `Enforcer::hold_open`: the gate is open only while it keeps being called.
 - **Never root.** The daemon needs `CAP_NET_ADMIN` and nothing else, and runs as its own
   user. It refuses to run as root, and tests check it (`refuse_root` in `src/cli.rs`, and
-  the real binary as uid 0 of a user namespace in `tests/cli.rs`).
+  the real binary as uid 0 of a user namespace in `tests/cli.rs`). Windows is the
+  exception, and a known cost: its service is LocalSystem, with its privileges cut down,
+  because nothing less can do the job there (see "Windows").
 - **The memory floor and the GPU-reset cooldown come before overrides** in the decision. An
   `allow` must never get past them.
 - **The state file's format is an interface**: `<allowed|blocked> <since> <reason>`, with the
@@ -215,11 +249,15 @@ when a tag arrives there.
   `src/decide.rs` pin it.
 - **So is what `status` prints**, including the `watcher not running` line on standard
   output and exit status 1 when the daemon is down: 0.1's users and their scripts depend
-  on it. New information goes to standard error or to `--json`.
+  on it. New information goes to standard error or to `--json`. On Windows, which 0.1
+  never ran on, the line's hint names `desk-gate probe` instead of `nft`
+  (`NOT_RUNNING` in `src/state.rs`).
 - **So is the socket protocol** (`src/protocol.rs`): other programs speak it. Adding a
   request or an optional field is fine; changing or removing one is a breaking change.
 - **Only new connections are refused at once.** Established ones are reset after the drain
-  delay, never immediately, so in-flight calls can finish.
+  delay, never immediately, so in-flight calls can finish. On Linux this holds even when the
+  daemon is stopped or killed. On Windows it holds only while the daemon lives: a stop or a
+  crash cuts them at once (see "Windows").
 - **The table is desk-gate's own** (`inet desk_gate`, priority `filter - 5`). Never touch the
   distro firewall's tables.
 - **The README's requirements table and `docs/compatibility.md` are part of the product.** Don't claim a desktop,
