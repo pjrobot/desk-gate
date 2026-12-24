@@ -184,6 +184,13 @@ The format and the reasons are 0.1's, with one addition (`unable to read session
 `desk-gate status --json` carries the same three values for tools that would rather not
 parse a line.
 
+While an override or a safety block is the reason, the line does not say whether anyone is
+at the desk. `desk-gate status --json` does, in `desk`: `"free"` (true or false) and the
+`"reason"` the desk alone would give, such as `idle for 10+ min` or `session 2 in use`. A
+tool that holds the clients off with `desk-gate block` while it uses the GPU itself can
+watch that to stop when the person comes back. 0.1's `/run/desk-gate/idle` file, which
+some tools read for this, is gone.
+
 ## Upgrading from 0.1
 
 0.1 was a bash script. 0.2 is a rewrite in Rust that does the same job; what differs is in

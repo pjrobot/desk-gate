@@ -198,7 +198,20 @@ pub fn decide(inputs: &Inputs<'_>, time: &dyn LocalTime) -> Decision {
         }
     }
 
-    let (verdict, reason) = match inputs.desk {
+    let (verdict, reason) = desk_alone(inputs.desk, &limits);
+    Decision {
+        verdict,
+        reason,
+        expired_override,
+    }
+}
+
+/// What the desk says by itself: the verdict when no safety block and no
+/// override comes before it. The daemon reports it beside its verdict, so
+/// that a tool holding an override can still see whether anyone is there.
+pub fn desk_alone(desk: &Desk, limits: &Limits) -> (Verdict, Reason) {
+    use Verdict::{Allow, Block};
+    match desk {
         Desk::Unreadable => (Block, Reason::SessionUnreadable),
         Desk::Empty => (Allow, Reason::NoSession),
         Desk::Session(session) if session.locked => (Allow, Reason::Locked),
@@ -220,11 +233,6 @@ pub fn decide(inputs: &Inputs<'_>, time: &dyn LocalTime) -> Decision {
                 id: session.id.clone(),
             },
         ),
-    };
-    Decision {
-        verdict,
-        reason,
-        expired_override,
     }
 }
 

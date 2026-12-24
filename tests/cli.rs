@@ -350,6 +350,8 @@ fn status_as_json_carries_the_same_verdict() {
     assert_eq!(json["clients"], "192.0.2.10");
     assert!(json["since"].as_u64().unwrap() <= now());
     assert!(json.get("gpu_fault").is_none());
+    assert_eq!(json["desk"]["free"], false);
+    assert_eq!(json["desk"]["reason"], "session 2 in use");
     let state = desk.file("state").unwrap();
     assert_eq!(
         state.trim_end(),
@@ -387,6 +389,8 @@ fn status_explains_a_gpu_reset_cooldown_on_a_second_line() {
         serde_json::from_str(&stdout(&desk.gate(&["status", "--json"]))).unwrap();
     assert_eq!(json["reason"], "GPU reset cooldown");
     assert_eq!(json["gpu_fault"]["cooldown_seconds"], 1800);
+    // The cooldown is the verdict's reason; the desk's own is still told.
+    assert_eq!(json["desk"]["reason"], "session 2 in use");
 }
 
 // cli.bats: "watch refuses to run as root". The refusal itself is unit-tested

@@ -11,10 +11,10 @@ use std::time::Duration;
 
 use crate::clock::LocalTime;
 use crate::control::Control;
-use crate::decide::{Decision, Desk, Inputs, Limits, Reason, Session, Verdict, decide};
+use crate::decide::{Decision, Desk, Inputs, Limits, Reason, Session, Verdict, decide, desk_alone};
 use crate::gpu;
 use crate::platform::{BackendError, Enforcer, GpuFaultProbe, MemoryProbe, Result, SessionProbe};
-use crate::protocol::{GpuFault, Status};
+use crate::protocol::{DeskStatus, GpuFault, Status};
 use crate::state::{STOPPED, State};
 
 pub struct Settings {
@@ -141,6 +141,11 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
             }),
         };
 
+        let (desk_verdict, desk_reason) = desk_alone(&desk, &self.settings.limits);
+        let desk_status = DeskStatus {
+            free: desk_verdict == Verdict::Allow,
+            reason: desk_reason.to_string(),
+        };
         let Decision {
             verdict,
             reason,
@@ -244,6 +249,7 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
                     at,
                     cooldown_seconds: self.settings.limits.gpu_cooldown_seconds,
                 }),
+                desk: Some(desk_status),
             },
         );
         Ok(())
@@ -280,6 +286,7 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
             reason: state.reason,
             clients: self.settings.clients.clone(),
             gpu_fault: None,
+            desk: None,
         });
         (self.say)(&format!("clients blocked: {STOPPED}"));
     }
@@ -592,6 +599,68 @@ mod tests {
         rig.in_use();
         rig.tick(NOW);
         assert_eq!(rig.state(), format!("allowed {NOW} override\n"));
+    }
+
+    /// What `status` says about the desk itself.
+    fn desk_of(rig: &Rig) -> DeskStatus {
+        let anyone = Peer {
+            uid: 4242,
+            connection: 9,
+        };
+        rig.control
+            .handle(&Request::Status, anyone, NOW, &|| ())
+            .status
+            .unwrap()
+            .desk
+            .unwrap()
+    }
+
+    // A tool that holds a block override while it uses the GPU still has to
+    // see the person come back: the verdict says only "override".
+    #[test]
+    fn status_says_what_the_desk_alone_would_under_an_override() {
+        let mut rig = rig_with_override("block 0\n");
+        rig.tick(NOW);
+        assert_eq!(rig.state(), format!("blocked {NOW} override\n"));
+        let desk = desk_of(&rig);
+        assert!(desk.free);
+        assert_eq!(desk.reason, "no graphical session");
+
+        rig.in_use();
+        rig.tick(NOW + 1);
+        assert_eq!(rig.state(), format!("blocked {NOW} override\n"));
+        let desk = desk_of(&rig);
+        assert!(!desk.free);
+        assert_eq!(desk.reason, "session 2 in use");
+
+        let agent = Peer {
+            uid: DESK,
+            connection: 7,
+        };
+        rig.control
+            .handle(&Request::Idle { idle: true }, agent, NOW + 1, &|| ());
+        rig.tick(NOW + 2);
+        let desk = desk_of(&rig);
+        assert!(desk.free);
+        assert_eq!(desk.reason, "idle for 10+ min");
+    }
+
+    #[test]
+    fn a_stopped_daemon_says_nothing_about_the_desk() {
+        let mut rig = Rig::new();
+        rig.daemon.start().unwrap();
+        rig.tick(NOW);
+        rig.daemon.stop(NOW + 1);
+        let anyone = Peer {
+            uid: 4242,
+            connection: 9,
+        };
+        let status = rig
+            .control
+            .handle(&Request::Status, anyone, NOW + 1, &|| ())
+            .status
+            .unwrap();
+        assert_eq!(status.desk, None);
     }
 
     // decide.bats: "an expired override is removed and the session decides".

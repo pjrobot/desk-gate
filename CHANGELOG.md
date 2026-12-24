@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0-rc.2 (2026-12-24)
+
+- **`status --json` has `desk`**: whether the desk alone would let the clients in
+  (`free`) and why (`reason`), whatever the verdict is. Under an override or a safety
+  block the verdict's reason does not say whether anyone is there, and 0.1's
+  `/run/desk-gate/idle` file, which a tool could read for that, is not written by 0.2.
+  The state file is unchanged.
+
 ## 0.2.0-rc.1 (2026-12-24)
 
 A release candidate for 0.2.0, to be tried before it replaces 0.1 as the latest release.

@@ -53,7 +53,9 @@ Asks the daemon for its verdict and prints it:
 During a GPU-reset cooldown a second line says when the fault was and when
 the cooldown ends. With --json the same is printed as one JSON object:
 \"running\", and when it is true \"verdict\" (allowed or blocked), \"since\"
-(epoch seconds), \"reason\", \"clients\" and, during a cooldown, \"gpu_fault\".
+(epoch seconds), \"reason\", \"clients\", during a cooldown \"gpu_fault\", and
+\"desk\": what the desk says by itself (\"free\", true or false, and its
+\"reason\"), which an override or a safety block does not change.
 
 Anyone on the machine may ask. It is what `desk-gate` alone runs.
 
