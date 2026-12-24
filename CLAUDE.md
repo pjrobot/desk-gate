@@ -20,7 +20,7 @@ mise run check        # both
 mise run test-netns   # the daemon against real nftables, in a namespace (see below)
 mise run deny         # cargo-deny: advisories, licences, bans, sources (needs cargo-deny)
 mise run test-static  # the tests as a static musl build (needs the musl target)
-mise run dist         # static binaries and release tarballs into target/dist (needs both musl targets)
+mise run dist         # static binaries, release tarballs and packages into target/dist (needs both musl targets and nfpm)
 mise run check-app       # the tray app: the four below, in order
 mise run lint-app        # its window: Biome, tsc, the npm licence check
 mise run test-app        # its Vitest suite, then vite build
@@ -36,10 +36,10 @@ anyone without mise (`mise-tasks/check`).
 
 Locally you need shellcheck on `PATH`, and rustup: `rust-toolchain.toml` pins the
 toolchain, and rustup fetches it on first use. `deny`, `test-static` and `dist` need more
-(cargo-deny; `rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl`) and
+(cargo-deny; `rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl`; nfpm) and
 are not part of `check`: CI runs them on every change, so a machine without them still
 finds out. CI installs pinned versions of everything with `scripts/install-ci-tools.sh`
-(shellcheck, TruffleHog, cargo-deny) and `scripts/install-rust.sh` (rustup, the pinned
+(shellcheck, TruffleHog, cargo-deny, nfpm) and `scripts/install-rust.sh` (rustup, the pinned
 toolchain, the musl targets). The Forgejo workflow (`.forgejo/`) and the GitHub mirror's
 (`.github/`) both run them, and their steps must stay the same. Only the checkout action
 differs: each forge has its own (`data.forgejo.org/actions/checkout`, `actions/checkout`),
@@ -102,6 +102,14 @@ Use it to check a desktop or distribution before claiming it in the README.
   `mise run install`, CI and the release all go through it and through that tree's
   `install.sh`, so there is one install route. `scripts/check-dist.sh` checks the result
   as a downloader would use it.
+- **`scripts/package.sh`** makes a `.deb`, an `.rpm` and an Arch package from that same
+  tree with nfpm (`packaging/linux/nfpm.yaml`), with the units rewritten to `/usr/bin`.
+  A package installs under `/usr`; `install.sh` installs under `/usr/local` and `/etc`.
+  `packaging/linux/package/` has the scripts the package managers run: they create the
+  user, write a config only if there is none, restart a running daemon on upgrade, and on
+  removal stop it and delete the firewall table. They enable and start nothing.
+  `scripts/check-packages.sh` installs and removes each package in a Debian, Fedora and
+  Arch container (podman or docker); only the GitHub workflows run it.
 
 ## The tray app's layout
 
@@ -139,13 +147,15 @@ when a tag arrives there.
 3. The push mirror carries the tag to GitHub. The workflow stops unless the tag equals
    the crate version and the changelog has a dated section for it. It then runs `check`,
    `deny` and `test-static`, builds static musl binaries for x86_64 and aarch64
-   (`mise-tasks/dist`), checks the tarballs (`scripts/check-dist.sh`), attests their build
-   provenance, and publishes `desk-gate-linux-<arch>.tar.gz` with a `.sha256` beside each.
-   The tarball names carry no version so that the README's
+   (`mise-tasks/dist`) and the packages around them, checks the tarballs
+   (`scripts/check-dist.sh`), installs the packages in containers
+   (`scripts/check-packages.sh`), attests their build provenance, and publishes
+   `desk-gate-linux-<arch>.tar.gz`, `.deb`, `.rpm` and `.pkg.tar.zst` with a `.sha256`
+   beside each. The file names carry no version so that the README's
    `releases/latest/download/...` links keep working. A tag with a suffix
    (`v0.3.0-rc.1`) is published as a pre-release and does not become `latest`.
-4. Check the release: download a tarball as the README says, `sha256sum -c`, and
-   `gh attestation verify <tarball> --repo pjrobot/desk-gate`.
+4. Check the release: download a tarball and a package as the README says,
+   `sha256sum -c`, and `gh attestation verify <file> --repo pjrobot/desk-gate`.
 5. Add a new `## <next> (unreleased)` section to the changelog.
 
 ## Invariants
@@ -246,6 +256,10 @@ when a tag arrives there.
   them on every machine at first use. CI adds them in `scripts/install-rust.sh`.
 - `cargo deny` fetches the advisory database, so it can fail without any change here when
   a new advisory lands. That is why it is its own CI step and not part of `check`.
+- A package's example config is in `/usr/share/desk-gate`, not `/usr/share/doc`: a minimal
+  Debian leaves `/usr/share/doc` out, and the install script copies the example from there.
+- A release candidate's package version is written so it sorts before the release:
+  `0.2.0~rc.1` for dpkg and rpm, `0.2.0rc.1` for pacman. `scripts/package.sh` does it.
 - The release tarballs are named without a version and unpack to a directory with one.
   `scripts/dist.sh` reads the version from `Cargo.toml`, not from the binary, because the
   aarch64 binary can't be run where it is built.

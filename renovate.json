@@ -6,7 +6,7 @@
   "prHourlyLimit": 0,
   "description": [
     "The dependencies are the tool pins in scripts/install-ci-tools.sh",
-    "(shellcheck, trufflehog, cargo-deny) and scripts/install-rust.sh",
+    "(shellcheck, trufflehog, cargo-deny, nfpm) and scripts/install-rust.sh",
     "(rustup), the Rust toolchain in rust-toolchain.toml, the crates in",
     "Cargo.toml and the actions in the CI and release workflows. The tray app",
     "adds app/package.json, app/src-tauri/Cargo.toml, app/.node-version and the",

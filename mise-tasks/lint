@@ -4,7 +4,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 shellcheck -s sh scripts/*.sh packaging/linux/install.sh packaging/linux/uninstall.sh \
-    tests/netns/run mise-tasks/*
+    packaging/linux/package/*.sh tests/netns/run mise-tasks/*
 shellcheck -s bash packaging/completions/desk-gate.bash
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
