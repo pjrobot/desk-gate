@@ -134,7 +134,18 @@ service runs under), `agents.rs` (the agent the service starts in each logged-in
 with or without administrator rights). `src/cli/windows.rs` puts them together: `daemon`,
 `service`, `load`, `close`, `probe`. The design is the forge's issue 7.
 
-- **It is built and tested only in the mirror's CI** (`windows`, `windows-app`), on a runner
+- **The installer is an MSI that nfpm writes** (`packaging/windows/nfpm.yaml`,
+  `scripts/package-msi.sh`), on Linux, around the `desk-gate.exe` the `windows` job built:
+  the `msi` job. It registers nothing itself. Its three scripts in
+  `packaging/windows/package/` call `desk-gate service install` and `service uninstall`, so
+  there is one way a service is registered, and keep the machine's `PATH`. They are `.cmd`
+  because a PowerShell script hook fails under a Group Policy execution policy; the `PATH`
+  edit is an inline PowerShell command, which that policy does not cover. The `windows-msi`
+  job runs `scripts/check-msi.ps1`: install, reinstall over the running service, uninstall.
+  Never change `upgrade_code`. WiX is not used: its current releases come with a fee
+  agreement.
+- **It is built and tested only in the mirror's CI** (`windows`, `msi`, `windows-msi`,
+  `windows-app`), on a runner
   with administrator rights. Push the branch, wait for the mirror, then
   `gh workflow run ci.yml -R pjrobot/desk-gate --ref <branch>`. The firewall tests add and
   remove real filters under keys of their own (`Keys::for_tests`), and with
