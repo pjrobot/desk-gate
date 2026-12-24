@@ -2,8 +2,9 @@ name: CI
 
 # The GitHub mirror's copy of .forgejo/workflows/ci.yml, so pull requests and
 # pushes on the public mirror are checked too. Forgejo is the source; keep the
-# two jobs they share (`check`, `app`) doing the same thing. `windows` and
-# `windows-app` are here only: Forgejo's runners are Linux.
+# two jobs they share (`check`, `app`) doing the same thing. `windows`,
+# `msi`, `windows-msi` and `windows-app` are here only: Forgejo's runners
+# are Linux.
 on:
   push:
     branches: [main]
@@ -192,6 +193,60 @@ jobs:
           path: target/release/desk-gate.exe
           if-no-files-found: error
           retention-days: 14
+
+  # The Windows installer. nfpm writes the MSI itself, so it is built here on
+  # Linux, around the binary the `windows` job built, with the same pinned
+  # nfpm that makes the Linux packages.
+  msi:
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: desk-gate-windows-x86_64
+          path: target/windows
+
+      - name: Install nfpm
+        run: |
+          scripts/install-ci-tools.sh "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+
+      - name: Build the installer
+        run: scripts/package-msi.sh target/windows/desk-gate.exe target/windows
+
+      - name: Keep the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: desk-gate-windows-x86_64-msi
+          path: |
+            target/windows/desk-gate-windows-x86_64.msi
+            target/windows/desk-gate-windows-x86_64.msi.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  # The installer, used for real: installed, installed again over a running
+  # service, and uninstalled. This runner is a machine to throw away.
+  windows-msi:
+    needs: msi
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Keep the repository's line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: desk-gate-windows-x86_64-msi
+          path: target/windows
+
+      - name: Install, reinstall and uninstall
+        shell: pwsh
+        run: scripts/check-msi.ps1 -Msi target/windows/desk-gate-windows-x86_64.msi
 
   # The tray app's shell on Windows, for its end of the named pipe. The window
   # is only built here, as the shell embeds it: its own tests run in `app`.

@@ -5,16 +5,28 @@ everything known about it comes from a CI machine.
 
 ## Installing it
 
-There is no installer and no signed binary. Build it with `cargo build --release` on
-Windows, put `desk-gate.exe` where only administrators can change it (the service runs it
-as LocalSystem), and from an elevated prompt:
+Nothing is released or signed yet. CI builds an installer,
+`desk-gate-windows-x86_64.msi`, and installs, reinstalls and uninstalls it on a Windows
+runner; it has not been run on a real desktop. Because it is unsigned, SmartScreen warns
+about it, and a machine with Smart App Control on refuses it.
+
+The installer puts `desk-gate.exe` in `C:\Program Files\desk-gate`, adds that folder to the
+machine's `PATH`, and runs `desk-gate service install`. It starts nothing. Then, from an
+elevated prompt:
 
 ```
-desk-gate service install
 notepad C:\ProgramData\desk-gate\desk-gate.toml
 desk-gate service start
 desk-gate status
 ```
+
+Installing a newer version over it stops the service, replaces the program and starts the
+service again if it was running; the firewall block stays in place throughout. Uninstalling
+from Settings runs `desk-gate service uninstall` and takes the folder off `PATH`.
+
+Without the installer: build with `cargo build --release` on Windows, put `desk-gate.exe`
+where only administrators can change it (the service runs it as LocalSystem), and run
+`desk-gate service install` yourself before the steps above.
 
 `service install` registers the service to start at boot and to be restarted if it fails,
 and writes an example config if there is none. Nobody is gated until the service first
