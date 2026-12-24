@@ -1,8 +1,8 @@
 //! What desk-gate reads from and does to the machine, as traits.
 //!
 //! The daemon's logic is written against these and knows nothing of nftables
-//! or logind. Each operating system implements them once; Linux is the only
-//! one so far.
+//! or logind. Each operating system implements them once: Linux in full, and
+//! Windows as far as its module says.
 
 use std::fmt;
 use std::time::Duration;
@@ -11,6 +11,8 @@ use crate::session::DeskSession;
 
 #[cfg(target_os = "linux")]
 pub mod linux;
+#[cfg(windows)]
+pub mod windows;
 
 /// A backend could not do what it was asked.
 #[derive(Debug, Clone, PartialEq, Eq)]

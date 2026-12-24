@@ -4,8 +4,11 @@
 //! The daemon on the other end of the socket is the real decision loop and
 //! the real socket server, over fake backends: no firewall, no logind. The
 //! peer's uid is real, so the desk session is given this test's own uid.
+//!
+//! On Windows the socket is the daemon's named pipe and the peer is whoever
+//! the pipe says it is; the commands that only Linux has yet are left out.
 
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", windows))]
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -18,6 +21,7 @@ use desk_gate::clock::SystemZone;
 use desk_gate::control::Control;
 use desk_gate::daemon::{Backends, Daemon, Settings};
 use desk_gate::decide::Limits;
+#[cfg(target_os = "linux")]
 use desk_gate::platform::linux::own_uid;
 use desk_gate::platform::{Enforcer, GpuFaultProbe, MemoryProbe, Result, SessionProbe};
 use desk_gate::server;
@@ -66,8 +70,15 @@ impl GpuFaultProbe for Gpu {
     }
 }
 
+/// This process as the daemon will know it when it connects.
+#[cfg(windows)]
+fn own_uid() -> u32 {
+    desk_gate::platform::windows::identity::own().unwrap()
+}
+
 /// Says that a test could not run here, where the test harness does not hide
 /// it: a skipped test otherwise looks the same as a passed one.
+#[cfg(target_os = "linux")]
 fn skipped(test: &str, why: &str) {
     use std::io::Write as _;
     let line = format!("SKIPPED {test}: {why}\n");
@@ -264,7 +275,7 @@ fn help_goes_to_stdout_and_exits_0_for_the_program_and_for_each_command() {
 #[test]
 fn a_command_line_that_is_not_understood_exits_2_and_says_what_and_where_to_look() {
     let desk = Desk::without_a_daemon();
-    for (args, complaint) in [
+    let mut cases = vec![
         (&["status", "--jsn"][..], "unexpected argument '--jsn'"),
         (&["auto", "now"], "unexpected argument 'now'"),
         (&["allow", "1hour", "more"], "unexpected argument 'more'"),
@@ -279,15 +290,19 @@ fn a_command_line_that_is_not_understood_exits_2_and_says_what_and_where_to_look
             &["help", "frobnicate"],
             "'frobnicate' is not a desk-gate command",
         ),
-        (
+    ];
+    // There was no 0.1 on Windows, so nothing there reads its arguments.
+    if cfg!(target_os = "linux") {
+        cases.push((
             &["migrate-config", "--to"],
             "--to needs a file name after it",
-        ),
-        (
+        ));
+        cases.push((
             &["migrate-config", "--frm", "x"],
             "unexpected argument '--frm'",
-        ),
-    ] {
+        ));
+    }
+    for (args, complaint) in cases {
         let output = desk.gate(args);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
         let said = stderr(&output);
@@ -324,9 +339,16 @@ fn status_says_when_the_watcher_is_not_running() {
     let output = Desk::without_a_daemon().gate(&["status"]);
     assert_eq!(output.status.code(), Some(1));
     // Standard output is what 0.1 printed, to the letter.
+    #[cfg(target_os = "linux")]
     assert_eq!(
         stdout(&output),
         "desk-gate: watcher not running; clients blocked (if the table is loaded: sudo nft list table inet desk_gate)"
+    );
+    // Windows never had 0.1; the line starts the same and names no `nft`.
+    #[cfg(windows)]
+    assert_eq!(
+        stdout(&output),
+        "desk-gate: watcher not running; clients blocked (if the filters are loaded: desk-gate probe)"
     );
     // What to do about it is new, and on standard error.
     let said = stderr(&output);
@@ -334,8 +356,10 @@ fn status_says_when_the_watcher_is_not_running() {
         said.starts_with("desk-gate: the daemon is not running"),
         "{said}"
     );
-    assert!(said.contains("sudo systemctl start desk-gate"), "{said}");
-    assert!(said.contains("journalctl -u desk-gate"), "{said}");
+    if cfg!(target_os = "linux") {
+        assert!(said.contains("sudo systemctl start desk-gate"), "{said}");
+        assert!(said.contains("journalctl -u desk-gate"), "{said}");
+    }
 }
 
 #[test]
@@ -396,6 +420,7 @@ fn status_explains_a_gpu_reset_cooldown_on_a_second_line() {
 // cli.bats: "watch refuses to run as root". The refusal itself is unit-tested
 // in src/cli.rs; this runs the real binary as uid 0 of a user namespace, where
 // the kernel allows one.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_daemon_run_as_root_refuses_and_touches_nothing() {
     let desk = Desk::without_a_daemon();
@@ -513,25 +538,31 @@ fn an_override_without_a_daemon_says_so() {
     let output = Desk::without_a_daemon().gate(&["allow"]);
     assert_eq!(output.status.code(), Some(1));
     assert!(stderr(&output).starts_with("desk-gate: the daemon is not running"));
-    assert!(stderr(&output).contains("sudo systemctl start desk-gate"));
+    if cfg!(target_os = "linux") {
+        assert!(stderr(&output).contains("sudo systemctl start desk-gate"));
+    }
     assert_eq!(stdout(&output), "");
 }
 
 /// A directory for `migrate-config` to read from and write to.
+#[cfg(target_os = "linux")]
 fn scratch() -> Desk {
     Desk::without_a_daemon()
 }
 
+#[cfg(target_os = "linux")]
 fn mode(path: &Path) -> u32 {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(path).unwrap().permissions().mode() & 0o7777
 }
 
+#[cfg(target_os = "linux")]
 fn set_mode(path: &Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn migrate_config_writes_toml_beside_the_old_file_with_its_mode() {
     let desk = scratch();
@@ -562,6 +593,7 @@ fn migrate_config_writes_toml_beside_the_old_file_with_its_mode() {
     assert_eq!(mode(&from), 0o640);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn migrate_config_never_widens_the_mode_and_drops_execute_bits() {
     let desk = scratch();
@@ -585,6 +617,7 @@ fn migrate_config_never_widens_the_mode_and_drops_execute_bits() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn migrate_config_does_not_overwrite_without_force() {
     let desk = scratch();
@@ -616,6 +649,7 @@ fn migrate_config_does_not_overwrite_without_force() {
     assert!(!exists(&desk.run.join("new.toml.tmp")));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn migrate_config_prints_to_stdout_and_reports_what_it_left_out() {
     let desk = scratch();
@@ -642,6 +676,7 @@ fn migrate_config_prints_to_stdout_and_reports_what_it_left_out() {
     assert_eq!(std::fs::read_dir(&desk.run).unwrap().count(), 1);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn migrate_config_refuses_shell_and_writes_nothing() {
     let desk = scratch();
@@ -673,6 +708,7 @@ fn migrate_config_refuses_shell_and_writes_nothing() {
     assert!(!exists(&to) && !exists(&canary));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn migrate_config_with_a_missing_file_or_a_bad_flag_fails() {
     let desk = scratch();
@@ -697,4 +733,77 @@ fn migrate_config_with_a_missing_file_or_a_bad_flag_fails() {
         desk.gate(&["migrate-config", "--to"]).status.code(),
         Some(2)
     );
+}
+
+/// What only Linux has says so, and `service` wants to be told what to do.
+/// `service run` is for Windows to start: from anywhere else it explains.
+#[cfg(windows)]
+#[test]
+fn the_windows_commands_explain_themselves_and_change_nothing() {
+    let desk = Desk::without_a_daemon();
+    let migrate = desk.gate(&["migrate-config"]);
+    assert_eq!(migrate.status.code(), Some(1));
+    assert!(
+        stderr(&migrate).contains("Linux only"),
+        "{}",
+        stderr(&migrate)
+    );
+    for args in [
+        &["service"][..],
+        &["service", "restart"],
+        &["service", "start", "now"],
+        &["agent", "--often"],
+    ] {
+        let output = desk.gate(args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(stderr(&output).contains("Usage: desk-gate "), "{args:?}");
+        assert_eq!(stdout(&output), "");
+    }
+    let run = desk.gate(&["service", "run"]);
+    assert_eq!(run.status.code(), Some(1));
+    assert!(
+        stderr(&run).contains("desk-gate service start"),
+        "{}",
+        stderr(&run)
+    );
+    let help = desk.gate(&["help", "service"]);
+    assert!(help.status.success());
+    assert!(stdout(&help).contains("uninstall"), "{}", stdout(&help));
+    let usage = stdout(&desk.gate(&["help"]));
+    assert!(
+        usage.contains(r"C:\ProgramData\desk-gate\desk-gate.toml"),
+        "{usage}"
+    );
+    assert!(
+        !usage.contains("journalctl") && !usage.contains("/etc/"),
+        "{usage}"
+    );
+    for name in ["daemon", "agent", "load", "close", "allow", "probe"] {
+        let help = stdout(&desk.gate(&["help", name]));
+        for linux in ["systemctl", "sudo", "nft", "CAP_NET_ADMIN", "/etc/", "root"] {
+            assert!(!help.contains(linux), "help {name} says {linux}:\n{help}");
+        }
+    }
+    assert_eq!(std::fs::read_dir(&desk.run).unwrap().count(), 0);
+}
+
+/// `probe` reads the real backends and changes nothing.
+#[cfg(windows)]
+#[test]
+fn probe_reads_this_machine() {
+    let desk = Desk::without_a_daemon();
+    let output = desk.gate(&["probe"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let said = stdout(&output);
+    eprintln!("NOTE probe says:\n{said}");
+    assert!(
+        said.contains("\nmemory: ") && said.contains(" MiB available"),
+        "{said}"
+    );
+    assert!(said.contains("\nsession "), "{said}");
+    assert!(said.contains("\ndesk: "), "{said}");
+    assert!(said.contains("\nservice: "), "{said}");
+    assert!(said.contains("\nfirewall: "), "{said}");
+    assert!(said.contains("\nruntime directory: "), "{said}");
+    assert_eq!(std::fs::read_dir(&desk.run).unwrap().count(), 0);
 }

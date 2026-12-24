@@ -52,8 +52,14 @@ impl State {
 /// What the state file says once the daemon has stopped.
 pub const STOPPED: &str = "watcher stopped";
 
-/// What `status` prints when the daemon can't be reached.
+/// What `status` prints when the daemon can't be reached. On Linux it is
+/// 0.1's line, to the letter. Windows has had no 0.1 and has no `nft`, so
+/// there the hint is its own; the line up to the bracket is the same.
+#[cfg(not(windows))]
 pub const NOT_RUNNING: &str = "desk-gate: watcher not running; clients blocked (if the table is loaded: sudo nft list table inet desk_gate)";
+#[cfg(windows)]
+pub const NOT_RUNNING: &str =
+    "desk-gate: watcher not running; clients blocked (if the filters are loaded: desk-gate probe)";
 
 #[cfg(test)]
 mod tests {

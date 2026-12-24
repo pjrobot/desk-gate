@@ -26,11 +26,11 @@ pub mod ruleset;
 pub mod session;
 pub mod state;
 
-// The program itself: the socket, the threads and the commands. Linux only
-// until another backend exists.
-#[cfg(target_os = "linux")]
+// The program itself: the socket (a named pipe on Windows), the threads and
+// the commands, where there is a backend for the operating system.
+#[cfg(any(target_os = "linux", windows))]
 pub mod cli;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub mod server;
 
 /// Says that a test could not run here, where the test harness does not hide

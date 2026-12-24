@@ -8,6 +8,11 @@ name: CI
 # scripts/install-rust.sh at pinned versions, shared with the GitHub
 # mirror's .github/workflows/ci.yml. Forgejo ignores .github/ while this
 # directory exists, and GitHub ignores .forgejo/, so each forge runs only its own.
+#
+# The mirror's workflow has two more jobs, `windows` and `windows-app`, which
+# build and test the Windows backend. They are not here because this forge's
+# runners are Linux only. A change to anything under a `cfg(windows)` is
+# checked by running the mirror's workflow on its branch.
 on:
   push:
     branches: [main]

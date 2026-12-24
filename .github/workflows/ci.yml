@@ -2,7 +2,8 @@ name: CI
 
 # The GitHub mirror's copy of .forgejo/workflows/ci.yml, so pull requests and
 # pushes on the public mirror are checked too. Forgejo is the source; keep the
-# two jobs doing the same thing.
+# two jobs they share (`check`, `app`) doing the same thing. `windows` and
+# `windows-app` are here only: Forgejo's runners are Linux.
 on:
   push:
     branches: [main]
@@ -125,3 +126,117 @@ jobs:
 
       - name: Audit the dependencies (app shell)
         run: mise-tasks/deny-app
+
+  # Windows. The forge's runners are Linux only, so this job exists on the
+  # mirror alone. The runner has administrator rights, which the firewall
+  # tests need: they add and remove real filters. It is also a machine to
+  # throw away, which the service tests need: they register the real service,
+  # start it, kill it and remove it again.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Keep the repository's line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup toolchain install
+          cargo --version
+
+      - name: Lint
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+
+      # --nocapture: the firewall tests print what they found (how a refused
+      # connection fails, how long a dead daemon's filters last), and a test
+      # that could not run prints SKIPPED. DESK_GATE_TEST_WFP makes the
+      # firewall tests fail, not skip, if the runner is ever not elevated.
+      # DESK_GATE_TEST_SERVICE lets the service tests run at all: they change
+      # the machine, so nowhere else are they on. DESK_GATE_TEST_CTRL_BREAK
+      # makes not being able to send the foreground daemon a Ctrl-Break a
+      # failure too, and DESK_GATE_TEST_SESSION_CHANGE does the same for
+      # disconnecting the runner's own session and connecting it again.
+      - name: Test
+        env:
+          DESK_GATE_TEST_WFP: required
+          DESK_GATE_TEST_SERVICE: required
+          DESK_GATE_TEST_CTRL_BREAK: required
+          DESK_GATE_TEST_SESSION_CHANGE: required
+        run: cargo test --locked -- --nocapture
+
+      # A build to try on a real Windows desktop, which no runner is: it has
+      # no one signed in to lock, idle or return. Unsigned, and kept two weeks.
+      - name: Build the release binary
+        run: cargo build --locked --release
+
+      # What Explorer's Properties shows, and what a code-signing service
+      # checks before it signs: the name, and the version in Cargo.toml.
+      - name: The binary names itself and its version
+        shell: pwsh
+        run: |
+          $want = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"$' |
+            Select-Object -First 1).Matches.Groups[1].Value
+          $info = (Get-Item target/release/desk-gate.exe).VersionInfo
+          $info | Format-List ProductName, ProductVersion, FileVersion, FileDescription
+          if ($info.ProductName -ne 'desk-gate') { throw "ProductName is '$($info.ProductName)'" }
+          if ($info.ProductVersion -ne $want) { throw "ProductVersion is '$($info.ProductVersion)', not $want" }
+
+      - name: Keep the binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: desk-gate-windows-x86_64
+          path: target/release/desk-gate.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  # The tray app's shell on Windows, for its end of the named pipe. The window
+  # is only built here, as the shell embeds it: its own tests run in `app`.
+  # Node is the pinned one, as in `app`.
+  windows-app:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - name: Keep the repository's line endings
+        working-directory: .
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup toolchain install
+          cargo --version
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: app/.node-version
+
+      - name: Check that Node is the pinned one
+        shell: bash
+        run: test "$(node --version)" = "v$(cat .node-version)"
+
+      - name: Enable the pinned pnpm
+        run: corepack enable
+
+      - name: Build the window
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Lint (app shell)
+        working-directory: app/src-tauri
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test (app shell)
+        working-directory: app/src-tauri
+        run: cargo test --locked

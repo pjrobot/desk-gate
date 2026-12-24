@@ -1,12 +1,14 @@
 # desk-gate
 
-An nftables gate that keeps automated clients off a desktop's GPU services while someone is
-using it. This file is for anyone (person or agent) changing it.
+A firewall gate (nftables on Linux) that keeps automated clients off a desktop's GPU services
+while someone is using it. This file is for anyone (person or agent) changing it.
 
 It is one Rust binary with three roles: a privileged `daemon` that decides and enforces, an
 unprivileged `agent` in the person's session that reports idle, and the CLI. Linux only so
-far; Windows and macOS backends are planned. Release 0.1 was a bash script, retired in 0.2;
-it is in the `v0.1.0` tag, and `migrate-config` still reads its config.
+far, as released. The Windows backend is in the source, unreleased and run only in CI (see
+"Windows" below), and macOS is planned. Release
+0.1 was a bash script, retired in 0.2; it is in the `v0.1.0` tag, and `migrate-config` still
+reads its config.
 
 The README is for someone deciding whether to install it and then installing it: keep it
 short. Detail goes in `docs/` (integrating, troubleshooting, upgrading from 0.1, what it has
@@ -45,9 +47,11 @@ are not part of `check`: CI runs them on every change, so a machine without them
 finds out. CI installs pinned versions of everything with `scripts/install-ci-tools.sh`
 (shellcheck, TruffleHog, cargo-deny, nfpm) and `scripts/install-rust.sh` (rustup, the pinned
 toolchain, the musl targets). The Forgejo workflow (`.forgejo/`) and the GitHub mirror's
-(`.github/`) both run them, and their steps must stay the same. Only the checkout action
-differs: each forge has its own (`data.forgejo.org/actions/checkout`, `actions/checkout`),
-versioned separately.
+(`.github/`) both run them, and the steps of the two jobs they share (`check`, `app`) must
+stay the same. Only the checkout action differs there: each forge has its own
+(`data.forgejo.org/actions/checkout`, `actions/checkout`), versioned separately. The mirror's
+workflow also has `windows` and `windows-app`, which Forgejo cannot run: its runners are
+Linux.
 
 The tray app's tasks need more: Node and pnpm (`app/.node-version`, `packageManager` in
 `app/package.json`), and for the shell the development packages of WebKitGTK 4.1 and the tray
@@ -83,13 +87,14 @@ Use it to check a desktop or distribution before claiming it in the README or in
   `src/protocol.rs` and `src/config.rs` are the formats.
 - **What touches the machine is behind the traits in `src/platform/mod.rs`**: `Enforcer`,
   `SessionProbe`, `IdleSource`, `MemoryProbe`, `GpuFaultProbe`. `src/platform/linux/` holds
-  the only implementations. Another operating system is another directory there, and must not
-  need a change to the logic.
-- **`src/cli.rs` and `src/server.rs` are the Linux program**: the commands, the daemon's
-  threads and its socket. `COMMANDS` in `cli.rs` is the one table of commands: the help,
-  the usage errors and a test of the completions all come from it. Arguments are parsed by
-  hand; there is no argument-parsing crate, by choice (the daemon is the privileged
-  program, and its dependencies are kept few).
+  Linux's implementations and `src/platform/windows/` Windows's. Another operating system is
+  another directory there, and must not need a change to the logic.
+- **`src/cli.rs` and `src/server.rs` are the program**: the commands, the daemon's
+  threads and its socket. What is Linux's alone in them is under `#[cfg(not(windows))]`, and
+  Windows's is under `#[cfg(windows)]` and in `src/cli/windows.rs`. `COMMANDS` in `cli.rs` is
+  the one table of commands: the help, the usage errors and a test of the completions all
+  come from it. Arguments are parsed by hand; there is no argument-parsing crate, by choice
+  (the daemon is the privileged program, and its dependencies are kept few).
 - **`src/migrate.rs`** turns 0.1's `desk-gate.conf` into TOML. It reads the old file as text
   and never runs it: anything but a plain assignment is an error with its line number.
   0.1's settings are finished, so its `SETTINGS` table does not grow;
@@ -116,14 +121,76 @@ Use it to check a desktop or distribution before claiming it in the README or in
   `scripts/check-packages.sh` installs and removes each package in a Debian, Fedora and
   Arch container (podman or docker); only the GitHub workflows run it.
 
+## Windows
+
+Not released, and never run on a real desktop. `src/platform/windows/` has the backends,
+each small enough to read: `wfp.rs` (the `Enforcer`, as Windows Filtering Platform filters;
+its head says how the gate fails closed), `sessions.rs`, `idle.rs`, `tcp.rs`, `pipe.rs` (the
+named pipe that stands where the socket does), `identity.rs` (accounts as the numbers the
+logic uses), `secure.rs` (the directory only SYSTEM and administrators can write),
+`service.rs` (the service control manager: install, start, stop, and the dispatcher the
+service runs under), `agents.rs` (the agent the service starts in each logged-in session),
+`console.rs` (Ctrl-C for the daemon in the foreground) and `process.rs` (tests only: a child
+with or without administrator rights). `src/cli/windows.rs` puts them together: `daemon`,
+`service`, `load`, `close`, `probe`. The design is the forge's issue 7.
+
+- **It is built and tested only in the mirror's CI** (`windows`, `windows-app`), on a runner
+  with administrator rights. Push the branch, wait for the mirror, then
+  `gh workflow run ci.yml -R pjrobot/desk-gate --ref <branch>`. The firewall tests add and
+  remove real filters under keys of their own (`Keys::for_tests`), and with
+  `DESK_GATE_TEST_WFP=required`, which CI sets, they fail if they cannot run.
+- **The gate is open only while a live daemon holds a dynamic session.** The block filters
+  are persistent; the permit and the drain filters must never be, and must be added through
+  the dynamic session only. A watchdog thread in `wfp.rs` removes them when `hold_open`
+  stops being called.
+- **The pipe says who the peer is, and only after the peer has sent something.** The server
+  reads the first request, then asks the pipe, then answers. Never take an identity from a
+  request.
+- **`identity.rs` is where SIDs become numbers.** 0 is a process with the Administrators
+  group enabled, which stands where root does in `control.rs`. The numbers last as long as
+  the process and are never stored.
+- **The desk user's agent may be elevated.** With UAC off, or as the built-in Administrator,
+  everything that user runs has the Administrators group enabled. So the pipe gives a `Who`
+  (the account's number, and whether it is an administrator), and `Who::uid` answers 0 only
+  for an administrator who is not the account at the desk. The daemon's session probe tells
+  `identity.rs` who is at the desk on every tick. `control.rs` knows none of this.
+- **The service is LocalSystem, on purpose.** The firewall engine's default access lets
+  administrators and a few named services add filters, not LocalService or NetworkService,
+  and starting the agent in a session (`WTSQueryUserToken`) needs LocalSystem. Its
+  privileges are cut down to the list in `service.rs`.
+- **It reports running only when the gate is in place**: filters loaded, pipe listening,
+  first verdict written. The control handler does nothing but send on a channel; never
+  block or lock in it.
+- **`C:\ProgramData\desk-gate` is trusted only by its owner and access list.** `secure.rs`
+  makes it, or takes an existing one only if SYSTEM or the Administrators group owns it, and
+  resets its access list. The config and the override file are read only if such an owner
+  owns them. ProgramData lets any user create directories, so do not skip these checks.
+- **A stop or a crash cuts established connections at once**, unlike Linux: the drain filter
+  lives in the dynamic session, which ends with the process. Moving it out of the session
+  would mean a filter that outlives a dead daemon, so it would need its own expiry first.
+- **The agent started by the service runs with `--service`** and ends when the daemon goes
+  away, so a restarted service does not collect agents. `agents.rs` is re-run every tick.
+- **The service tests change the machine** (the real service name, the real ProgramData
+  directory, the installed filter keys), so they run only with
+  `DESK_GATE_TEST_SERVICE=required`, which CI sets; anywhere else they print `SKIPPED`.
+  `DESK_GATE_TEST_CTRL_BREAK` and `DESK_GATE_TEST_SESSION_CHANGE` make the two steps a
+  machine may not allow into failures. They run the built `desk-gate.exe` beside the test
+  binary, and an "ordinary user" in them is this account with a restricted token.
+- **FFI is `windows-sys` declarations and nothing else.** `unsafe` is denied crate-wide; each
+  call sits in a small function with `#[allow(unsafe_code)]` and a `SAFETY` comment. Keep
+  parsing out of those functions (`tcp.rs` reads the table as bytes in safe code).
+- **`std::os::windows` is not used.** Handles are `Handle` in `platform/windows/mod.rs`, and
+  strings go through `wide`. Keeping to `windows-sys` alone is also what lets the Windows
+  modules be type-checked on Linux, where there is no Windows `std`.
+
 ## The tray app's layout
 
 - **`app/src-tauri/` is the shell**, a crate and a Cargo workspace of its own, with its own
   lockfile, so the webview's dependencies stay out of the daemon's. It depends on the root
   crate for the protocol types, the status line and the clock. `transport.rs` is the only
-  place that knows how the daemon is reached (a Unix socket; a named pipe on Windows goes
-  there). `gate.rs` and `menu_text.rs` are plain values and words, with the tests. `tray/`,
-  `window.rs` and `poller.rs` touch the desktop. `tray/mod.rs` decides what the tray shows
+  place that knows how the daemon is reached (a Unix socket; on Windows the named pipe,
+  through the root crate's `PipeStream`). `gate.rs` and `menu_text.rs` are plain values and
+  words, with the tests. `tray/`, `window.rs` and `poller.rs` touch the desktop. `tray/mod.rs` decides what the tray shows
   (picture, tooltip, menu rows) and what a choice does; `tray/sni.rs` draws it on Linux as a
   StatusNotifierItem (ksni) and `tray/native.rs` everywhere else with Tauri's tray. A change
   to the menu goes in `mod.rs`, never in one backend.
@@ -171,7 +238,9 @@ when a tag arrives there.
   `Enforcer::hold_open`: the gate is open only while it keeps being called.
 - **Never root.** The daemon needs `CAP_NET_ADMIN` and nothing else, and runs as its own
   user. It refuses to run as root, and tests check it (`refuse_root` in `src/cli.rs`, and
-  the real binary as uid 0 of a user namespace in `tests/cli.rs`).
+  the real binary as uid 0 of a user namespace in `tests/cli.rs`). Windows is the
+  exception, and a known cost: its service is LocalSystem, with its privileges cut down,
+  because nothing less can do the job there (see "Windows").
 - **The memory floor and the GPU-reset cooldown come before overrides** in the decision. An
   `allow` must never get past them.
 - **The state file's format is an interface**: `<allowed|blocked> <since> <reason>`, with the
@@ -180,17 +249,21 @@ when a tag arrives there.
   `src/decide.rs` pin it.
 - **So is what `status` prints**, including the `watcher not running` line on standard
   output and exit status 1 when the daemon is down: 0.1's users and their scripts depend
-  on it. New information goes to standard error or to `--json`.
+  on it. New information goes to standard error or to `--json`. On Windows, which 0.1
+  never ran on, the line's hint names `desk-gate probe` instead of `nft`
+  (`NOT_RUNNING` in `src/state.rs`).
 - **So is the socket protocol** (`src/protocol.rs`): other programs speak it. Adding a
   request or an optional field is fine; changing or removing one is a breaking change.
 - **Only new connections are refused at once.** Established ones are reset after the drain
-  delay, never immediately, so in-flight calls can finish.
+  delay, never immediately, so in-flight calls can finish. On Linux this holds even when the
+  daemon is stopped or killed. On Windows it holds only while the daemon lives: a stop or a
+  crash cuts them at once (see "Windows").
 - **The table is desk-gate's own** (`inet desk_gate`, priority `filter - 5`). Never touch the
   distro firewall's tables.
 - **The README's requirements table and `docs/compatibility.md` are part of the product.** Don't claim a desktop,
   compositor, distribution or architecture that hasn't actually been run.
 - **The daemon trusts the socket, not the request.** Who a peer is comes from
-  `SO_PEERCRED`. Idle reports count only from the user whose session is at the desk, overrides
+  `SO_PEERCRED` (on Windows, from the pipe client's token). Idle reports count only from the user whose session is at the desk, overrides
   only from that user or root, and neither from a gated user.
 - **No agent means in use.** An unlocked session counts as idle only while that session's
   agent keeps saying so. A report that isn't repeated lapses, and so does one whose

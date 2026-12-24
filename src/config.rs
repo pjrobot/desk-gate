@@ -264,18 +264,26 @@ mod tests {
 
     #[test]
     fn the_example_file_parses_to_the_defaults() {
-        let example = include_str!("../desk-gate.toml.example");
-        assert_eq!(Config::parse(example).unwrap(), Config::default());
-        // Uncommented, every setting it documents is one the daemon knows,
-        // at the default the comment claims.
-        let uncommented: String = example
-            .lines()
-            .filter_map(|line| line.strip_prefix('#'))
-            .filter(|line| !line.starts_with(' ') && line.contains(" = "))
-            .map(|line| format!("{line}\n"))
-            .collect();
-        assert_eq!(uncommented.lines().count(), 11);
-        assert_eq!(Config::parse(&uncommented).unwrap(), Config::default());
+        // Windows's leaves out the GPU cooldown, which nothing sets off there.
+        for (example, settings) in [
+            (include_str!("../desk-gate.toml.example"), 11),
+            (
+                include_str!("../packaging/windows/desk-gate.toml.example"),
+                10,
+            ),
+        ] {
+            assert_eq!(Config::parse(example).unwrap(), Config::default());
+            // Uncommented, every setting it documents is one the daemon
+            // knows, at the default the comment claims.
+            let uncommented: String = example
+                .lines()
+                .filter_map(|line| line.strip_prefix('#'))
+                .filter(|line| !line.starts_with(' ') && line.contains(" = "))
+                .map(|line| format!("{line}\n"))
+                .collect();
+            assert_eq!(uncommented.lines().count(), settings);
+            assert_eq!(Config::parse(&uncommented).unwrap(), Config::default());
+        }
     }
 
     #[test]

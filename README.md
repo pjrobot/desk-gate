@@ -20,8 +20,8 @@ locked, idle, logged out or switched away from, and refuses them the moment you 
 Everyone else (your own apps, a reverse proxy, the rest of the LAN) is never affected.
 
 Clients need no change: they see a refused connection, the same as when the machine is
-off. desk-gate is one static binary and two systemd units, for Linux. Windows and macOS
-are planned.
+off. desk-gate is one static binary and two systemd units, for Linux. A [Windows
+version](docs/windows.md) is in the source and not released. macOS is planned.
 
 ## How it works
 
@@ -159,6 +159,7 @@ standard error, with what to do next), and 2 for a command line it does not unde
 - [Troubleshooting](docs/troubleshooting.md)
 - [Upgrading from 0.1](docs/upgrading-from-0.1.md), the bash script.
 - [What desk-gate has been run on](docs/compatibility.md)
+- [Windows](docs/windows.md), which is not released.
 - [The tray app](docs/tray-app.md), which is in `app/` and not released yet.
 - [Changelog](CHANGELOG.md)
 
