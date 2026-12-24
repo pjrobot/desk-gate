@@ -1,0 +1,4 @@
+minimumReleaseAgeExclude:
+  # The shared config packages, published from github.com/pjrobot/web-packages. Excluded so a
+  # release can be adopted on the day it is published.
+  - "@peterramsay/*"

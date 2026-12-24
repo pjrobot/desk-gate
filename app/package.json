@@ -29,6 +29,8 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
+    "@peterramsay/biome-config": "1.0.1",
+    "@peterramsay/tsconfig": "1.1.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^24.19.5",
