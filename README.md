@@ -12,7 +12,6 @@
 </h1>
 
 Keep automated clients off your desktop's GPU while you are using it.
-Keep automated clients off your desktop's GPU while you are using it.
 
 You have one good GPU, and it is in the machine you sit at. A CI runner, a batch pipeline
 or an agent on another box would happily use the Ollama on it at any hour, including while
