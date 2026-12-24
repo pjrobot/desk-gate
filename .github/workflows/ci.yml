@@ -173,6 +173,18 @@ jobs:
       - name: Build the release binary
         run: cargo build --locked --release
 
+      # What Explorer's Properties shows, and what a code-signing service
+      # checks before it signs: the name, and the version in Cargo.toml.
+      - name: The binary names itself and its version
+        shell: pwsh
+        run: |
+          $want = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"$' |
+            Select-Object -First 1).Matches.Groups[1].Value
+          $info = (Get-Item target/release/desk-gate.exe).VersionInfo
+          $info | Format-List ProductName, ProductVersion, FileVersion, FileDescription
+          if ($info.ProductName -ne 'desk-gate') { throw "ProductName is '$($info.ProductName)'" }
+          if ($info.ProductVersion -ne $want) { throw "ProductVersion is '$($info.ProductVersion)', not $want" }
+
       - name: Keep the binary
         uses: actions/upload-artifact@v7
         with:
