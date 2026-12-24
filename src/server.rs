@@ -175,35 +175,43 @@ pub fn serve(listener: &Listener, control: &Arc<Control>, wake: Arc<dyn Fn() + S
                 let Some(first) = read_request(&mut reader) else {
                     return;
                 };
-                let Ok(uid) = stream.peer() else {
+                let Ok(who) = stream.peer() else {
                     return;
                 };
                 {
                     let mut held = held.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                    let held = held.entry(uid).or_insert(0);
+                    let held = held.entry(who.number).or_insert(0);
                     if *held >= PER_USER {
                         let _ = respond(&stream, &Response::error("too many connections"));
                         return;
                     }
                     *held += 1;
                 }
-                let peer = Peer {
-                    uid,
-                    connection: next_connection.fetch_add(1, Ordering::Relaxed),
-                };
+                let connection = next_connection.fetch_add(1, Ordering::Relaxed);
                 stream.set_timeout(Some(QUIET));
                 let mut line = first;
-                while answer(&stream, &line, peer, &control, wake.as_ref()) {
+                loop {
+                    // Asked again for every request: an administrator is
+                    // known by their own number while they are at the desk
+                    // and as the administrator otherwise, and who is at the
+                    // desk changes.
+                    let peer = Peer {
+                        uid: who.uid(),
+                        connection,
+                    };
+                    if !answer(&stream, &line, peer, &control, wake.as_ref()) {
+                        break;
+                    }
                     match read_request(&mut reader) {
                         Some(next) => line = next,
                         None => break,
                     }
                 }
-                if control.disconnected(peer.connection) {
+                if control.disconnected(connection) {
                     wake();
                 }
                 let mut held = held.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                if let Some(held) = held.get_mut(&peer.uid) {
+                if let Some(held) = held.get_mut(&who.number) {
                     *held = held.saturating_sub(1);
                 }
             });
@@ -304,5 +312,177 @@ impl Client {
             return Err(std::io::ErrorKind::UnexpectedEof.into());
         }
         serde_json::from_str(&answer).map_err(std::io::Error::other)
+    }
+}
+
+/// The rules for who may do what, tried over the real pipe by a peer that
+/// is not an administrator. Everywhere else in the tests the peer is this
+/// process, which on a CI runner is elevated.
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+    use crate::control::tests::RunDir;
+    use crate::control::{GATED, NOT_THE_DESK};
+    use crate::decide::Mode;
+    use crate::platform::windows::{identity, process};
+    use crate::protocol::Status;
+
+    const CHILD: &str = "server::windows_tests::child_asks_as_an_ordinary_user";
+
+    fn status(reason: &str) -> Status {
+        Status {
+            verdict: "blocked".to_string(),
+            since: 1_797_844_320,
+            reason: reason.to_string(),
+            clients: "192.0.2.10".to_string(),
+            gpu_fault: None,
+            desk: None,
+            override_: None,
+        }
+    }
+
+    /// A daemon's control and pipe with no decision loop behind it: every
+    /// wake is answered at once with a tick that saw `desk` at the desk.
+    fn serve_with(dir: &RunDir, desk: Option<u32>, gated: Vec<u32>) {
+        let control = Arc::new(Control::new(dir.0.clone(), 600, gated));
+        let tick = {
+            let control = Arc::clone(&control);
+            move || {
+                let view = control.begin_tick(desk);
+                let reason = match view.override_ {
+                    Some(_) => "override",
+                    None => "session 2 in use",
+                };
+                control.end_tick(view, status(reason));
+            }
+        };
+        tick();
+        let listener = bind(&dir.0).unwrap();
+        std::thread::spawn(move || serve(&listener, &control, Arc::new(tick)));
+    }
+
+    /// Not a test of its own: the ordinary user's side of the tests below.
+    /// What it must be told is in its environment.
+    #[test]
+    #[ignore = "run by the tests of what an ordinary user may do"]
+    fn child_asks_as_an_ordinary_user() {
+        let Some(run) = std::env::var_os("DESK_GATE_TEST_RUN") else {
+            return;
+        };
+        let expected = std::env::var("DESK_GATE_TEST_EXPECT").unwrap();
+        let who = identity::own_who().unwrap();
+        assert!(!who.administrator, "the child is elevated");
+        println!("child: asking as {who:?}, expecting {expected}");
+        let mut client = Client::connect(Path::new(&run)).unwrap();
+        // Anyone may ask for the status.
+        let asked = client.ask(&Request::Status).unwrap();
+        assert!(asked.ok, "{asked:?}");
+        let overridden = client
+            .ask(&Request::Override {
+                mode: Mode::Allow,
+                seconds: Some(60),
+            })
+            .unwrap();
+        let idle = client.ask(&Request::Idle { idle: true }).unwrap();
+        println!("child: override {overridden:?}, idle {idle:?}");
+        match expected.as_str() {
+            "desk" => {
+                assert!(overridden.ok, "{overridden:?}");
+                assert_eq!(overridden.status.unwrap().reason, "override");
+                assert!(idle.ok, "{idle:?}");
+            }
+            "stranger" => {
+                assert_eq!(overridden.error.as_deref(), Some(NOT_THE_DESK));
+                assert!(!idle.ok, "{idle:?}");
+            }
+            "gated" => {
+                assert_eq!(overridden.error.as_deref(), Some(GATED));
+                assert!(!idle.ok, "{idle:?}");
+            }
+            other => panic!("no such expectation: {other}"),
+        }
+    }
+
+    /// Runs the child against the daemon in `dir`, or says that it can't.
+    fn as_an_ordinary_user(test: &str, dir: &RunDir, expected: &str) -> bool {
+        if !identity::elevated().unwrap() {
+            assert!(
+                std::env::var_os("DESK_GATE_TEST_WFP").is_none_or(|v| v != "required"),
+                "{test}: giving up an administrator's rights needs having them"
+            );
+            crate::skipped(
+                test,
+                "needs an elevated process to start an ordinary one from",
+            );
+            return false;
+        }
+        let code = process::run_test_as_an_ordinary_user(
+            CHILD,
+            &[
+                ("DESK_GATE_TEST_RUN", &dir.0.to_string_lossy()),
+                ("DESK_GATE_TEST_EXPECT", expected),
+            ],
+        )
+        .unwrap();
+        assert_eq!(code, 0, "the ordinary user's side failed: see its output");
+        true
+    }
+
+    #[test]
+    fn an_ordinary_user_at_the_desk_may_override_and_report_idle() {
+        let dir = RunDir::new();
+        let own = identity::own_who().unwrap().number;
+        serve_with(&dir, Some(own), Vec::new());
+        if !as_an_ordinary_user(
+            "an_ordinary_user_at_the_desk_may_override_and_report_idle",
+            &dir,
+            "desk",
+        ) {
+            return;
+        }
+        assert!(std::fs::read_to_string(dir.0.join("override")).is_ok());
+    }
+
+    #[test]
+    fn an_ordinary_user_who_is_not_at_the_desk_may_not_but_an_administrator_may() {
+        let dir = RunDir::new();
+        // Somebody else is at the desk.
+        let other = identity::number("S-1-5-21-1004336348-1177238915-682003330-1999");
+        serve_with(&dir, Some(other), Vec::new());
+        if !as_an_ordinary_user(
+            "an_ordinary_user_who_is_not_at_the_desk_may_not_but_an_administrator_may",
+            &dir,
+            "stranger",
+        ) {
+            return;
+        }
+        assert!(!dir.0.join("override").exists());
+        // This process is the same account, elevated: it may, as root may.
+        let mut client = Client::connect(&dir.0).unwrap();
+        let overridden = client
+            .ask(&Request::Override {
+                mode: Mode::Block,
+                seconds: None,
+            })
+            .unwrap();
+        assert!(overridden.ok, "{overridden:?}");
+        // And its idle reports are no more believed than root's are.
+        let idle = client.ask(&Request::Idle { idle: true }).unwrap();
+        assert!(!idle.ok, "{idle:?}");
+    }
+
+    #[test]
+    fn a_gated_user_may_not_override_from_the_desk_either() {
+        let dir = RunDir::new();
+        let own = identity::own_who().unwrap().number;
+        serve_with(&dir, Some(own), vec![own]);
+        if !as_an_ordinary_user(
+            "a_gated_user_may_not_override_from_the_desk_either",
+            &dir,
+            "gated",
+        ) {
+            return;
+        }
+        assert!(!dir.0.join("override").exists());
     }
 }

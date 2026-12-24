@@ -18,14 +18,9 @@ use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
     ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED,
-    ERROR_PIPE_NOT_CONNECTED, GENERIC_READ, GENERIC_WRITE, HANDLE, LocalFree, WAIT_OBJECT_0,
+    ERROR_PIPE_NOT_CONNECTED, GENERIC_READ, GENERIC_WRITE, HANDLE, WAIT_OBJECT_0,
 };
-use windows_sys::Win32::Security::Authorization::{
-    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
-};
-use windows_sys::Win32::Security::{
-    PSECURITY_DESCRIPTOR, RevertToSelf, SECURITY_ATTRIBUTES, TOKEN_QUERY,
-};
+use windows_sys::Win32::Security::{RevertToSelf, SECURITY_ATTRIBUTES, TOKEN_QUERY};
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING,
     PIPE_ACCESS_DUPLEX, ReadFile, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT, WriteFile,
@@ -39,7 +34,8 @@ use windows_sys::Win32::System::Threading::{
     CreateEventW, GetCurrentThread, INFINITE, OpenThreadToken, WaitForSingleObject,
 };
 
-use super::{Handle, identity, wide};
+use super::identity::Who;
+use super::{Handle, SecurityDescriptor, identity, wide};
 
 /// Connections the pipe serves at once, over all users. Windows turns away
 /// the next one as busy, and the client waits and tries again.
@@ -55,49 +51,6 @@ const ACCESS: &str = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)(A;;0x12019b;;;AU)"
 
 /// How long a client waits for a free instance before giving up.
 const BUSY_WAIT: Duration = Duration::from_secs(10);
-
-/// A security descriptor the system allocated, freed when dropped.
-struct SecurityDescriptor(PSECURITY_DESCRIPTOR);
-
-// SAFETY: the descriptor is a block of memory this value owns. Nothing
-// writes to it after it is made, and it is freed once, on drop.
-#[allow(unsafe_code)]
-unsafe impl Send for SecurityDescriptor {}
-#[allow(unsafe_code)]
-unsafe impl Sync for SecurityDescriptor {}
-
-impl SecurityDescriptor {
-    #[allow(unsafe_code)]
-    fn parse(sddl: &str) -> std::io::Result<Self> {
-        let sddl = wide(sddl);
-        let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
-        // SAFETY: `sddl` is NUL-terminated and alive for the call;
-        // `descriptor` receives memory this value then owns.
-        let made = unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                sddl.as_ptr(),
-                SDDL_REVISION_1,
-                &mut descriptor,
-                std::ptr::null_mut(),
-            )
-        };
-        if made == 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        Ok(Self(descriptor))
-    }
-}
-
-impl Drop for SecurityDescriptor {
-    #[allow(unsafe_code)]
-    fn drop(&mut self) {
-        // SAFETY: the pointer came from the conversion above, which says to
-        // free it with LocalFree; this is its only owner.
-        unsafe {
-            LocalFree(self.0);
-        }
-    }
-}
 
 /// An event for one overlapped operation at a time.
 #[allow(unsafe_code)]
@@ -233,7 +186,7 @@ impl PipeStream {
     /// client, so this is asked after the first request has arrived and
     /// before it is acted on.
     #[allow(unsafe_code)]
-    pub fn peer(&self) -> std::io::Result<u32> {
+    pub fn peer(&self) -> std::io::Result<Who> {
         // SAFETY: the handle is the server's end of a connected pipe. While
         // impersonating, this thread only opens its own token; it goes back
         // to being the daemon before anything else happens, and if it can't,
@@ -369,7 +322,7 @@ impl PipeListener {
     fn instance(&self, first: bool) -> std::io::Result<Handle> {
         let attributes = SECURITY_ATTRIBUTES {
             nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
-            lpSecurityDescriptor: self.access.0,
+            lpSecurityDescriptor: self.access.raw(),
             bInheritHandle: 0,
         };
         let only = if first {
@@ -465,7 +418,7 @@ mod tests {
         assert_eq!(line, "ping\n");
         assert_eq!(answer, "pong\n");
         // The client is this very process.
-        assert_eq!(peer, identity::own().unwrap());
+        assert_eq!(peer, identity::own_who().unwrap());
     }
 
     #[test]

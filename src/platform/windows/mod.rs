@@ -6,14 +6,24 @@
 //! declarations only: no C library is built or linked. Each call sits in a
 //! small function that says why it is sound.
 
+pub mod agents;
+pub mod console;
 pub mod identity;
 pub mod idle;
 pub mod pipe;
+#[cfg(test)]
+pub(crate) mod process;
+pub mod secure;
+pub mod service;
 pub mod sessions;
 pub mod tcp;
 pub mod wfp;
 
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE, LocalFree};
+use windows_sys::Win32::Security::Authorization::{
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows_sys::Win32::Security::PSECURITY_DESCRIPTOR;
 use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
 use crate::platform::{BackendError, GpuFaultProbe, MemoryProbe, Result};
@@ -33,6 +43,12 @@ pub fn data_dir() -> std::path::PathBuf {
 /// The runtime directory: the state file and the override.
 pub fn default_run_dir() -> std::path::PathBuf {
     data_dir().join("run")
+}
+
+/// What the daemon says when it runs as a service, where nobody is
+/// watching its output.
+pub fn log_path() -> std::path::PathBuf {
+    data_dir().join("desk-gate.log")
 }
 
 /// `text` as the NUL-terminated UTF-16 the `W` functions take.
@@ -86,6 +102,55 @@ impl Drop for Handle {
 unsafe impl Send for Handle {}
 #[allow(unsafe_code)]
 unsafe impl Sync for Handle {}
+
+/// A security descriptor the system allocated, freed when dropped.
+pub(crate) struct SecurityDescriptor(PSECURITY_DESCRIPTOR);
+
+// SAFETY: the descriptor is a block of memory this value owns. Nothing
+// writes to it after it is made, and it is freed once, on drop.
+#[allow(unsafe_code)]
+unsafe impl Send for SecurityDescriptor {}
+#[allow(unsafe_code)]
+unsafe impl Sync for SecurityDescriptor {}
+
+impl SecurityDescriptor {
+    /// The descriptor that `sddl` describes, in the security descriptor
+    /// definition language.
+    #[allow(unsafe_code)]
+    pub(crate) fn parse(sddl: &str) -> std::io::Result<Self> {
+        let sddl = wide(sddl);
+        let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        // SAFETY: `sddl` is NUL-terminated and alive for the call;
+        // `descriptor` receives memory this value then owns.
+        let made = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl.as_ptr(),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                std::ptr::null_mut(),
+            )
+        };
+        if made == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(Self(descriptor))
+    }
+
+    pub(crate) fn raw(&self) -> PSECURITY_DESCRIPTOR {
+        self.0
+    }
+}
+
+impl Drop for SecurityDescriptor {
+    #[allow(unsafe_code)]
+    fn drop(&mut self) {
+        // SAFETY: the pointer came from the conversion above, which says to
+        // free it with LocalFree; this is its only owner.
+        unsafe {
+            LocalFree(self.0);
+        }
+    }
+}
 
 /// Available physical memory from `GlobalMemoryStatusEx`: what can be handed
 /// out without paging anything to disk, which is what `MemAvailable` means

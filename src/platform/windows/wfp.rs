@@ -55,8 +55,8 @@ use windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::{
     FWPM_PROVIDER_FLAG_PERSISTENT, FWPM_PROVIDER0, FWPM_SESSION_FLAG_DYNAMIC, FWPM_SESSION0,
     FWPM_SUBLAYER_FLAG_PERSISTENT, FWPM_SUBLAYER0, FwpmEngineClose0, FwpmEngineOpen0,
     FwpmFilterAdd0, FwpmFilterDeleteByKey0, FwpmFilterGetByKey0, FwpmFreeMemory0, FwpmProviderAdd0,
-    FwpmProviderDeleteByKey0, FwpmSubLayerAdd0, FwpmSubLayerDeleteByKey0, FwpmTransactionAbort0,
-    FwpmTransactionBegin0, FwpmTransactionCommit0,
+    FwpmProviderDeleteByKey0, FwpmProviderGetByKey0, FwpmSubLayerAdd0, FwpmSubLayerDeleteByKey0,
+    FwpmSubLayerGetByKey0, FwpmTransactionAbort0, FwpmTransactionBegin0, FwpmTransactionCommit0,
 };
 use windows_sys::Win32::System::Rpc::RPC_C_AUTHN_DEFAULT;
 use windows_sys::core::GUID;
@@ -638,6 +638,37 @@ impl Engine {
         }
     }
 
+    /// Whether desk-gate's sublayer and its provider are in the engine.
+    #[allow(unsafe_code)]
+    fn containers(&self, keys: Keys) -> Result<(bool, bool)> {
+        let mut sublayer: *mut FWPM_SUBLAYER0 = std::ptr::null_mut();
+        let mut provider: *mut FWPM_PROVIDER0 = std::ptr::null_mut();
+        // SAFETY: the keys are live GUIDs, read during the calls. On
+        // success each pointer receives memory the engine allocated, which
+        // is not read and is freed with FwpmFreeMemory0.
+        unsafe {
+            let has_sublayer =
+                match FwpmSubLayerGetByKey0(self.handle, &keys.sublayer(), &mut sublayer) {
+                    0 => {
+                        FwpmFreeMemory0(std::ptr::addr_of_mut!(sublayer).cast());
+                        true
+                    }
+                    status if status == FWP_E_SUBLAYER_NOT_FOUND as u32 => false,
+                    status => return Err(failed("can't read the firewall sublayer", status)),
+                };
+            let has_provider =
+                match FwpmProviderGetByKey0(self.handle, &keys.provider(), &mut provider) {
+                    0 => {
+                        FwpmFreeMemory0(std::ptr::addr_of_mut!(provider).cast());
+                        true
+                    }
+                    status if status == FWP_E_PROVIDER_NOT_FOUND as u32 => false,
+                    status => return Err(failed("can't read the firewall provider", status)),
+                };
+            Ok((has_sublayer, has_provider))
+        }
+    }
+
     /// Fails unless every standing filter `gate` calls for is in the engine.
     /// Something else with the rights can delete them, and then nothing is
     /// blocked; the daemon loads them again when told.
@@ -688,6 +719,62 @@ pub fn remove(keys: Keys) -> Result<()> {
         }
         engine.delete_sublayer_and_provider(keys)
     })
+}
+
+/// What desk-gate has in the engine at this moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Present {
+    /// The filters that refuse the gated clients, boot-time twins included.
+    pub blocking: usize,
+    /// The filters that let them in: there while a daemon holds the gate
+    /// open, and for the drain time after.
+    pub permitting: usize,
+    pub sublayer: bool,
+    pub provider: bool,
+}
+
+impl Present {
+    /// Nothing of desk-gate's is left: what uninstalling must end with.
+    pub fn nothing(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl std::fmt::Display for Present {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.nothing() {
+            return f.write_str("nothing of desk-gate's is loaded");
+        }
+        write!(
+            f,
+            "{} blocking and {} permitting filters, sublayer {}, provider {}",
+            self.blocking,
+            self.permitting,
+            if self.sublayer { "present" } else { "absent" },
+            if self.provider { "present" } else { "absent" }
+        )
+    }
+}
+
+/// Looks for everything desk-gate could have in the engine, and changes
+/// nothing. Reading the filters needs an administrator's rights.
+pub fn present(keys: Keys) -> Result<Present> {
+    let engine = Engine::open(false)?;
+    let mut present = Present::default();
+    for family in FAMILIES {
+        for kind in STANDING {
+            if engine.filter(keys, &keys.filter(kind, family))?.is_some() {
+                present.blocking += 1;
+            }
+        }
+        for kind in HELD {
+            if engine.filter(keys, &keys.filter(kind, family))?.is_some() {
+                present.permitting += 1;
+            }
+        }
+    }
+    (present.sublayer, present.provider) = engine.containers(keys)?;
+    Ok(present)
 }
 
 /// The dynamic session, and what the daemon last asked of it.
@@ -889,7 +976,7 @@ impl Enforcer for WfpEnforcer {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn gate() -> Gate {
@@ -998,8 +1085,8 @@ mod tests {
     use crate::platform::{GpuFaultProbe, MemoryProbe, SessionProbe};
     use crate::session::DeskSession;
 
-    const GATED: IpAddr = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2));
-    const OTHER: IpAddr = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 3));
+    pub(crate) const GATED: IpAddr = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2));
+    pub(crate) const OTHER: IpAddr = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 3));
     const KEYS: Keys = Keys::for_tests();
 
     /// One firewall test at a time: they share the tests' keys.
@@ -1038,7 +1125,7 @@ mod tests {
     }
 
     /// A server that sends back what it is sent, on a port of its own.
-    fn echo_server(address: &str) -> std::io::Result<u16> {
+    pub(crate) fn echo_server(address: &str) -> std::io::Result<u16> {
         let listener = TcpListener::bind((address, 0))?;
         let port = listener.local_addr()?.port();
         std::thread::spawn(move || {
@@ -1058,7 +1145,7 @@ mod tests {
     }
 
     /// Connects to the echo server on `port` from the address `from`.
-    fn connect(from: IpAddr, port: u16) -> std::io::Result<TcpStream> {
+    pub(crate) fn connect(from: IpAddr, port: u16) -> std::io::Result<TcpStream> {
         let (domain, to) = match from {
             IpAddr::V4(_) => (Domain::IPV4, IpAddr::V4(Ipv4Addr::LOCALHOST)),
             IpAddr::V6(_) => (Domain::IPV6, IpAddr::V6(Ipv6Addr::LOCALHOST)),
@@ -1073,13 +1160,13 @@ mod tests {
     }
 
     /// Whether a byte still makes it there and back.
-    fn echoes(mut stream: &TcpStream) -> bool {
+    pub(crate) fn echoes(mut stream: &TcpStream) -> bool {
         let mut answer = [0; 1];
         stream.write_all(b"x").is_ok() && stream.read_exact(&mut answer).is_ok() && &answer == b"x"
     }
 
     /// Whether a new connection from `from` gets through to the server.
-    fn reaches(from: IpAddr, port: u16) -> bool {
+    pub(crate) fn reaches(from: IpAddr, port: u16) -> bool {
         match connect(from, port) {
             Ok(stream) => echoes(&stream),
             Err(e) => {
@@ -1388,7 +1475,19 @@ mod tests {
             assert_eq!(read_back(Kind::Drain, family), None);
         }
 
+        let loaded = present(KEYS).unwrap();
+        assert_eq!(
+            loaded,
+            Present {
+                blocking: 4,
+                permitting: 0,
+                sublayer: true,
+                provider: true
+            }
+        );
+
         enforcer.hold_open().unwrap();
+        assert_eq!(present(KEYS).unwrap().permitting, 4);
         for family in FAMILIES {
             let block = read_back(Kind::Block, family).unwrap();
             let permit = read_back(Kind::Permit, family).unwrap();
@@ -1438,6 +1537,7 @@ mod tests {
                 assert_eq!(read_back(kind, family), None);
             }
         }
+        assert!(present(KEYS).unwrap().nothing());
         // Removing what is not there is not an error.
         remove(KEYS).unwrap();
     }

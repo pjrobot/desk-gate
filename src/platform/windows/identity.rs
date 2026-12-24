@@ -13,10 +13,18 @@
 //!   seen, the same number for as long as this process lives. The numbers
 //!   mean nothing outside the process and are never written down.
 //!
+//! - An administrator who is also the user at the desk is known by their
+//!   own number, not as 0. The logic takes idle reports from the desk's user
+//!   alone, and on a machine without User Account Control, or for the
+//!   built-in Administrator, everything that user runs is elevated: as 0
+//!   their agent would never be believed. They may still override, as the
+//!   desk's user.
+//!
 //! The SID always comes from the system (a token, or an account lookup),
 //! never from what a peer says about itself.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, HANDLE, LocalFree};
@@ -51,9 +59,47 @@ pub fn number(sid: &str) -> u32 {
 /// Bytes enough for any SID (`SECURITY_MAX_SID_SIZE` is 68), aligned for one.
 type SidBuffer = [u64; 9];
 
+/// The number of the user at the desk, as the daemon's session probe last
+/// saw it; 0 for nobody, which is no account's number.
+static DESK: AtomicU32 = AtomicU32::new(ADMINISTRATOR);
+
+/// Tells this module who is at the desk. The daemon does, on every look at
+/// the sessions; nothing else should.
+pub fn at_the_desk(number: Option<u32>) {
+    DESK.store(number.unwrap_or(ADMINISTRATOR), Ordering::Relaxed);
+}
+
+/// Whose token it is, and whether it has an administrator's rights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Who {
+    /// The account's own number, never 0.
+    pub number: u32,
+    /// The Administrators group is enabled in the token.
+    pub administrator: bool,
+}
+
+impl Who {
+    /// The number the daemon's logic knows this peer by, now: it changes
+    /// with who is at the desk, so ask on every request.
+    pub fn uid(self) -> u32 {
+        self.uid_with(match DESK.load(Ordering::Relaxed) {
+            ADMINISTRATOR => None,
+            desk => Some(desk),
+        })
+    }
+
+    fn uid_with(self, desk: Option<u32>) -> u32 {
+        if self.administrator && desk != Some(self.number) {
+            ADMINISTRATOR
+        } else {
+            self.number
+        }
+    }
+}
+
 /// A SID as text, the form everything else here uses.
 #[allow(unsafe_code)]
-fn sid_text(sid: PSID) -> std::io::Result<String> {
+pub(crate) fn sid_text(sid: PSID) -> std::io::Result<String> {
     let mut text: *mut u16 = std::ptr::null_mut();
     // SAFETY: the callers pass a SID the system has just written into a
     // buffer that is still alive. `text` receives a NUL-terminated string
@@ -123,35 +169,50 @@ fn token_sid(token: &Handle) -> std::io::Result<String> {
     }
 }
 
-/// The number for the holder of an impersonation token, such as the one a
-/// named pipe gives for its client.
-pub(crate) fn of_impersonation_token(token: &Handle) -> std::io::Result<u32> {
-    if is_administrator(token.raw())? {
-        return Ok(ADMINISTRATOR);
-    }
-    token_sid(token).map(|sid| number(&sid))
+/// The holder of an impersonation token, such as the one a named pipe gives
+/// for its client.
+pub(crate) fn of_impersonation_token(token: &Handle) -> std::io::Result<Who> {
+    Ok(Who {
+        number: number(&token_sid(token)?),
+        administrator: is_administrator(token.raw())?,
+    })
 }
 
-/// This process's own token.
+/// This process's own token, opened for `access`.
 #[allow(unsafe_code)]
-fn process_token() -> std::io::Result<Handle> {
+pub(crate) fn process_token_for(access: u32) -> std::io::Result<Handle> {
     let mut token = std::ptr::null_mut();
     // SAFETY: GetCurrentProcess returns a pseudo-handle that needs no
     // closing; `token` receives a handle that `Handle` then owns.
     unsafe {
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+        if OpenProcessToken(GetCurrentProcess(), access, &mut token) == 0 {
             return Err(std::io::Error::last_os_error());
         }
         Handle::owned(token)
     }
 }
 
-/// The number this process runs as.
+fn process_token() -> std::io::Result<Handle> {
+    process_token_for(TOKEN_QUERY)
+}
+
+/// Whether this process has an administrator's rights: started from an
+/// elevated prompt, or by the system.
+pub fn elevated() -> std::io::Result<bool> {
+    is_administrator(std::ptr::null_mut())
+}
+
+/// Who this process runs as.
+pub fn own_who() -> std::io::Result<Who> {
+    Ok(Who {
+        number: number(&token_sid(&process_token()?)?),
+        administrator: elevated()?,
+    })
+}
+
+/// The number the daemon would know this process by.
 pub fn own() -> std::io::Result<u32> {
-    if is_administrator(std::ptr::null_mut())? {
-        return Ok(ADMINISTRATOR);
-    }
-    token_sid(&process_token()?).map(|sid| number(&sid))
+    own_who().map(Who::uid)
 }
 
 /// The SID of the account called `name` (`user`, or `DOMAIN\user`), or
@@ -221,6 +282,25 @@ mod tests {
         assert_ne!(first, ADMINISTRATOR);
         assert_ne!(second, ADMINISTRATOR);
         assert_eq!(number("S-1-5-21-1-2-3-1001"), first);
+    }
+
+    #[test]
+    fn an_administrator_is_root_unless_they_are_the_one_at_the_desk() {
+        let admin = Who {
+            number: 1001,
+            administrator: true,
+        };
+        let user = Who {
+            number: 1002,
+            administrator: false,
+        };
+        assert_eq!(admin.uid_with(None), ADMINISTRATOR);
+        assert_eq!(admin.uid_with(Some(1002)), ADMINISTRATOR);
+        // At the desk they are themselves, so their idle reports count.
+        assert_eq!(admin.uid_with(Some(1001)), 1001);
+        assert_eq!(user.uid_with(None), 1002);
+        assert_eq!(user.uid_with(Some(1001)), 1002);
+        assert_eq!(user.uid_with(Some(1002)), 1002);
     }
 
     #[test]

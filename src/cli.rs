@@ -1,9 +1,10 @@
 //! The `desk-gate` program: the commands a person runs, the daemon and the
 //! agent.
 //!
-//! The commands, their help and the ones that only talk to the daemon are
-//! the same everywhere. What starts the backends is Linux's here, and
-//! Windows's in `cli/windows.rs`, which so far has the agent and `probe`.
+//! The commands and the ones that only talk to the daemon are the same
+//! everywhere. What starts the backends is Linux's here and Windows's in
+//! `cli/windows.rs`, and where the help names what only one of them has (a
+//! unit, a path, `sudo`), each has its own words.
 
 #[cfg(windows)]
 mod windows;
@@ -59,7 +60,7 @@ use crate::session;
 use crate::state::{NOT_RUNNING, State};
 
 #[cfg(windows)]
-use self::windows::{close, daemon, load, migrate_config, open_idle, probe};
+use self::windows::{close, daemon, load, migrate_config, open_idle, probe, service};
 
 /// One command: its name, its arguments, one line for the list, and the rest
 /// of what `desk-gate help NAME` prints.
@@ -92,49 +93,97 @@ the cooldown ends. With --json the same is printed as one JSON object:
 Anyone on the machine may ask. It is what `desk-gate` alone runs.
 
 Exit status: 0 with a verdict; 1 if the daemon is not running or did not
-answer (the clients are then blocked, as long as the table is loaded).
+answer (the clients are then blocked, as long as the firewall is loaded).
 ",
     },
     CommandHelp {
         name: "allow",
         args: "[DURATION]",
         summary: "let the clients in now, even while the desk is in use",
-        detail: "\
+        detail: if cfg!(windows) {
+            "\
+Sets an override and prints the new status. DURATION is a number and a unit,
+or several: 4hours, 90min, '2 hours 30 min', 45s, 1day. With none, the
+override lasts until `desk-gate auto` or a reboot.
+
+It never gets past the memory floor. Only the user logged in at the desk, or
+an administrator at an elevated prompt, may set one, and never a user listed
+in `users`.
+"
+        } else {
+            "\
 Sets an override and prints the new status. DURATION is a number and a unit,
 or several: 4hours, 90min, '2 hours 30 min', 45s, 1day. With none, the
 override lasts until `desk-gate auto` or a reboot.
 
 It never gets past the memory floor or the GPU-reset cooldown. Only the user
 logged in at the desk, or root, may set one, and never a gated user.
-",
+"
+        },
     },
     CommandHelp {
         name: "block",
         args: "[DURATION]",
         summary: "keep the clients out, even when idle or locked",
-        detail: "\
+        detail: if cfg!(windows) {
+            "\
+Sets an override and prints the new status. DURATION is a number and a unit,
+or several: 4hours, 90min, '2 hours 30 min', 45s, 1day. With none, the
+override lasts until `desk-gate auto` or a reboot.
+
+Only the user logged in at the desk, or an administrator at an elevated
+prompt, may set one, and never a user listed in `users`.
+"
+        } else {
+            "\
 Sets an override and prints the new status. DURATION is a number and a unit,
 or several: 4hours, 90min, '2 hours 30 min', 45s, 1day. With none, the
 override lasts until `desk-gate auto` or a reboot.
 
 Only the user logged in at the desk, or root, may set one, and never a gated
 user.
-",
+"
+        },
     },
     CommandHelp {
         name: "auto",
         args: "",
         summary: "drop the override: the desk decides again",
-        detail: "\
+        detail: if cfg!(windows) {
+            "\
+Removes an `allow` or `block` override and prints the new status. Only the
+user logged in at the desk, or an administrator at an elevated prompt, may
+do it.
+"
+        } else {
+            "\
 Removes an `allow` or `block` override and prints the new status. Only the
 user logged in at the desk, or root, may do it.
-",
+"
+        },
     },
     CommandHelp {
         name: "daemon",
         args: "",
-        summary: "decide and enforce; what desk-gate.service runs",
-        detail: "\
+        summary: if cfg!(windows) {
+            "decide and enforce, in this window; the service does the same"
+        } else {
+            "decide and enforce; what desk-gate.service runs"
+        },
+        detail: if cfg!(windows) {
+            "\
+Loads the firewall filters with the clients blocked, then decides on every
+change (an idle report, a command) and every poll_seconds, and opens or
+shuts the gate, until Ctrl-C or the window closing. It reads
+C:\\ProgramData\\desk-gate\\desk-gate.toml once, at start.
+
+This is for trying things: it needs an elevated prompt, it hears of a lock
+or an unlock only at its next poll, and it starts no agent (run
+`desk-gate agent` in another window). The service does all three:
+desk-gate service install, then desk-gate service start.
+"
+        } else {
+            "\
 Loads the firewall table with the clients blocked, then decides on every
 change (a lock, an unlock, an idle report, a command) and every poll_seconds,
 and opens or shuts the gate. It reads /etc/desk-gate/desk-gate.toml once, at
@@ -142,48 +191,110 @@ start: restart it after changing the file.
 
 Run it from desk-gate.service, not by hand: it needs CAP_NET_ADMIN and its
 own unprivileged user, and it refuses to run as root.
-",
+"
+        },
     },
     CommandHelp {
         name: "agent",
-        args: "",
-        summary: "report idle to the daemon; what desk-gate-agent.service runs",
-        detail: "\
+        args: if cfg!(windows) { "[--service]" } else { "" },
+        summary: if cfg!(windows) {
+            "report idle to the daemon; the service starts one per session"
+        } else {
+            "report idle to the daemon; what desk-gate-agent.service runs"
+        },
+        detail: if cfg!(windows) {
+            "\
+Runs in your session and tells the daemon when there has been no keyboard
+or pointer input for idle_minutes. Without an agent, an unlocked session
+always counts as in use.
+
+The service starts one in every session that has someone logged in, as that
+person, so there is nothing to set up. Run it by hand only beside a daemon
+in the foreground (`desk-gate daemon`).
+
+With --service, which is how the service starts it, it ends when the daemon
+goes away; otherwise it waits for the daemon to come back.
+"
+        } else {
+            "\
 Runs in your graphical session and tells the daemon when there has been no
 input for idle_minutes. It tries the Wayland ext-idle-notify-v1 protocol,
 then GNOME's Mutter idle monitor, then X11's XScreenSaver extension. Without
 an agent, an unlocked session always counts as in use.
 
 Run it from the user unit: systemctl --user enable --now desk-gate-agent
-",
+"
+        },
     },
     CommandHelp {
         name: "load",
         args: "",
-        summary: "(re)load the firewall table, with the clients blocked",
-        detail: "\
+        summary: if cfg!(windows) {
+            "(re)load the firewall filters, with the clients blocked"
+        } else {
+            "(re)load the firewall table, with the clients blocked"
+        },
+        detail: if cfg!(windows) {
+            "\
+Replaces desk-gate's block filters in the Windows Filtering Platform with
+fresh ones from the settings. The daemon does this itself at start; this is
+for putting things right by hand. The filters stay, across restarts of the
+machine, until `desk-gate service uninstall`. Needs an elevated prompt.
+"
+        } else {
+            "\
 Replaces the table `inet desk_gate` with a fresh one in which nobody is let
 in. The daemon does this itself at start; this is for putting things right by
 hand. Needs CAP_NET_ADMIN: run it with sudo.
-",
+"
+        },
     },
     CommandHelp {
         name: "close",
         args: "",
-        summary: "shut the gate now; what the unit runs after the daemon stops",
-        detail: "\
+        summary: if cfg!(windows) {
+            "see that the block filters are in place, and load them if not"
+        } else {
+            "shut the gate now; what the unit runs after the daemon stops"
+        },
+        detail: if cfg!(windows) {
+            "\
+Checks that desk-gate's block filters are in the firewall as the settings
+describe them, and loads them afresh if they are not. Needs an elevated
+prompt.
+
+It cannot shut a gate that a running daemon holds open: what lets the
+clients in belongs to the daemon's process, and goes when that stops. Use
+`desk-gate block` to keep the gate shut, or `desk-gate service stop`. With
+no daemon running the gate is shut already.
+"
+        } else {
+            "\
 Refuses new connections from the gated clients at once, and leaves their
 established ones drain_seconds before they are reset. A running daemon opens
 the gate again on its next tick if the desk is free: use `desk-gate block` to
 keep it shut. If the table is missing, or is another version's, it is loaded
 afresh with the clients blocked. Needs CAP_NET_ADMIN: run it with sudo.
-",
+"
+        },
     },
     CommandHelp {
         name: "probe",
         args: "[SECONDS]",
         summary: "show what desk-gate can read on this machine; changes nothing",
-        detail: "\
+        detail: if cfg!(windows) {
+            "\
+Prints the configuration, who owns desk-gate's directories and who may
+change them, the service's state, what desk-gate has in the firewall (from
+an elevated prompt), available memory, and the sessions and which one
+counts as the desk. With SECONDS it also opens the idle source with that
+threshold and prints its reports for three times as long: stop touching the
+keyboard and pointer to see `idle`.
+
+Use it to check a machine before relying on the gate there.
+"
+        } else {
+            "\
 Prints the configuration, available memory, the login sessions and which one
 counts as the desk, and whether the kernel log can be read. With SECONDS, and
 run inside a graphical session, it also opens the idle source with that
@@ -191,13 +302,19 @@ threshold and prints its reports for three times as long: stop touching the
 keyboard and pointer to see `idle`.
 
 Use it to check a desktop or distribution before relying on the gate there.
-",
+"
+        },
     },
     CommandHelp {
         name: "migrate-config",
         args: "[--from CONF] [--to TOML|-] [--force]",
         summary: "write desk-gate 0.1's desk-gate.conf as desk-gate.toml",
-        detail: "\
+        detail: if cfg!(windows) {
+            "\
+desk-gate 0.1 ran on Linux only, so on Windows there is nothing to migrate.
+"
+        } else {
+            "\
 Reads /etc/desk-gate/desk-gate.conf (or CONF) as text, never running it, and
 writes the same settings to /etc/desk-gate/desk-gate.toml (or TOML; `-`
 prints them and writes nothing).
@@ -207,18 +324,50 @@ Only plain assignments are understood. A value the old file computed
 and write it in the new file by hand. An existing file is not replaced
 without --force. The old file is left in place, and the new one gets its
 permissions, never wider ones.
+"
+        },
+    },
+    #[cfg(windows)]
+    CommandHelp {
+        name: "service",
+        args: "install|uninstall|start|stop",
+        summary: "register, start, stop or remove the Windows service",
+        detail: "\
+The daemon runs as a Windows service, as the local system account, and
+starts with the machine. All four need an elevated prompt.
+
+  install    registers the service to run this program where it is now,
+             makes C:\\ProgramData\\desk-gate for administrators alone to
+             change, and writes desk-gate.toml there if there is none. It
+             starts nothing. Do it again after moving the program.
+  start      starts it and waits until the gate is in place.
+  stop       stops it. The clients are then blocked, and their open
+             connections are cut at once, not after drain_seconds.
+  uninstall  stops it, removes the service, and removes desk-gate's
+             filters from the firewall, so that nobody is gated any more.
+             The settings and the log are left.
+
+If the service fails, Windows starts it again, and meanwhile the clients
+are blocked. Its log is C:\\ProgramData\\desk-gate\\desk-gate.log.
 ",
     },
     CommandHelp {
         name: "completions",
         args: "bash|zsh|fish",
         summary: "print the completion script for a shell",
-        detail: "\
+        detail: if cfg!(windows) {
+            "\
+Prints the script on standard output, for a bash, zsh or fish running on
+Windows. They do not know the `service` command.
+"
+        } else {
+            "\
 Prints the script on standard output. The release tarball's install.sh puts
 all three where each shell looks, so this is for other layouts, for example:
 
   desk-gate completions fish > ~/.config/fish/completions/desk-gate.fish
-",
+"
+        },
     },
     CommandHelp {
         name: "help",
@@ -256,9 +405,23 @@ Usage: desk-gate [COMMAND]        (with no command: status)
 `desk-gate help COMMAND` says more about one command.
 DURATION is a number and a unit, or several: 4hours, 90min, '2 hours 30 min'.
 
+",
+    );
+    text.push_str(if cfg!(windows) {
+        "\
+Files: C:\\ProgramData\\desk-gate\\desk-gate.toml (settings)
+       C:\\ProgramData\\desk-gate\\run\\state     (the verdict, for other tools)
+Log:   C:\\ProgramData\\desk-gate\\desk-gate.log  (the service's)
+"
+    } else {
+        "\
 Files: /etc/desk-gate/desk-gate.toml (settings; see desk-gate.toml.example)
        /run/desk-gate/state          (the verdict, for other tools to read)
 Logs:  journalctl -u desk-gate       journalctl --user -u desk-gate-agent
+"
+    });
+    text.push_str(
+        "\
 Exit status: 0 done; 1 failed, with the reason on standard error; 2 not a
 command line desk-gate understands.
 ",
@@ -368,9 +531,16 @@ pub fn main(args: &[String]) -> ExitCode {
                 at_most(0)?;
                 daemon()
             }
+            #[cfg(windows)]
+            "agent" => match rest {
+                [] => run_agent(true),
+                [flag] if flag == "--service" => run_agent(false),
+                [other, ..] => misuse(command, format!("unexpected argument '{other}'")),
+            },
+            #[cfg(not(windows))]
             "agent" => {
                 at_most(0)?;
-                run_agent()
+                run_agent(true)
             }
             "load" => {
                 at_most(0)?;
@@ -385,6 +555,8 @@ pub fn main(args: &[String]) -> ExitCode {
                 probe(command, rest.first())
             }
             "migrate-config" => migrate_config(command, rest),
+            #[cfg(windows)]
+            "service" => service(command, rest),
             "completions" => {
                 at_most(1)?;
                 completions(command, rest.first())
@@ -459,7 +631,15 @@ fn print_json(status: Option<crate::protocol::Status>) {
 /// Why the daemon said no, with what to do about it where that is known.
 fn refusal(error: &str) -> String {
     let next = match error {
+        #[cfg(windows)]
+        control::NOT_THE_DESK => {
+            ": run it as the user logged in at the desk, or from an elevated prompt"
+        }
+        #[cfg(windows)]
+        control::GATED => ": use an account that is not in `users`",
+        #[cfg(not(windows))]
         control::NOT_THE_DESK => ": run it as the user logged in at the desk, or with sudo",
+        #[cfg(not(windows))]
         control::GATED => ": use an account that is not in `users`, or sudo",
         control::NO_STATE => ": the daemon has only just started; try again in a moment",
         _ => "",
@@ -511,8 +691,11 @@ fn unreachable(run: &std::path::Path, error: &std::io::Error) -> String {
         ),
         #[cfg(windows)]
         std::io::ErrorKind::NotFound => format!(
-            "the daemon is not running (nothing answers at {}).",
-            socket.display()
+            "the daemon is not running (nothing answers at {}).\n\
+             Start it:    desk-gate service start   (from an elevated prompt)\n\
+             If it fails: see {}",
+            socket.display(),
+            crate::platform::windows::log_path().display()
         ),
         _ => format!("can't reach the daemon at {}: {error}", socket.display()),
     }
@@ -558,7 +741,7 @@ fn unanswered(error: &std::io::Error) -> String {
     #[cfg(not(windows))]
     let look = "; see journalctl -u desk-gate -e";
     #[cfg(windows)]
-    let look = "";
+    let look = "; see the service's log in C:\\ProgramData\\desk-gate";
     format!("the daemon did not answer ({error}){look}")
 }
 
@@ -965,13 +1148,21 @@ fn daemon() -> ExitCode {
     code
 }
 
-fn run_agent() -> ExitCode {
+/// The agent. With `stay` it outlives the daemon and waits for the next
+/// one, as a unit of its own must. Without, it ends when there is no daemon
+/// to talk to: the Windows service starts its agents itself, and one left
+/// over from a daemon that died would be a second agent beside the new
+/// daemon's.
+fn run_agent(stay: bool) -> ExitCode {
     let run = run_dir();
     let mut waiting_said = false;
     loop {
         let mut client = match Client::connect(&run) {
             Ok(client) => client,
             Err(e) => {
+                if !stay {
+                    return fail(format!("agent: no daemon to report to ({e})"));
+                }
                 if !waiting_said {
                     eprintln!(
                         "desk-gate agent: waiting for the daemon at {} ({e})",
@@ -1007,6 +1198,9 @@ fn run_agent() -> ExitCode {
         match agent::report(source.as_mut(), &mut ask, &mut |line| {
             println!("desk-gate agent: {line}")
         }) {
+            Ended::Daemon(e) if !stay => {
+                return fail(format!("agent: lost the daemon ({e})"));
+            }
             Ended::Daemon(e) => {
                 eprintln!("desk-gate agent: lost the daemon ({e}); reconnecting");
                 std::thread::sleep(Duration::from_secs(5));
@@ -1203,7 +1397,9 @@ mod tests {
             ("zsh", ZSH_COMPLETION),
             ("fish", FISH_COMPLETION),
         ] {
-            for command in COMMANDS {
+            // The scripts are the Linux shells'; Windows's own command is
+            // not in them.
+            for command in COMMANDS.iter().filter(|c| c.name != "service") {
                 assert!(
                     script
                         .split(|c: char| !(c.is_alphanumeric() || c == '-'))

@@ -339,9 +339,16 @@ fn status_says_when_the_watcher_is_not_running() {
     let output = Desk::without_a_daemon().gate(&["status"]);
     assert_eq!(output.status.code(), Some(1));
     // Standard output is what 0.1 printed, to the letter.
+    #[cfg(target_os = "linux")]
     assert_eq!(
         stdout(&output),
         "desk-gate: watcher not running; clients blocked (if the table is loaded: sudo nft list table inet desk_gate)"
+    );
+    // Windows never had 0.1; the line starts the same and names no `nft`.
+    #[cfg(windows)]
+    assert_eq!(
+        stdout(&output),
+        "desk-gate: watcher not running; clients blocked (if the filters are loaded: desk-gate probe)"
     );
     // What to do about it is new, and on standard error.
     let said = stderr(&output);
@@ -728,17 +735,54 @@ fn migrate_config_with_a_missing_file_or_a_bad_flag_fails() {
     );
 }
 
-/// The commands that need the daemon to be a service say that it is not one
-/// yet, and do nothing.
+/// What only Linux has says so, and `service` wants to be told what to do.
+/// `service run` is for Windows to start: from anywhere else it explains.
 #[cfg(windows)]
 #[test]
-fn what_windows_cannot_do_yet_says_so_and_changes_nothing() {
+fn the_windows_commands_explain_themselves_and_change_nothing() {
     let desk = Desk::without_a_daemon();
-    for args in [&["daemon"][..], &["load"], &["close"], &["migrate-config"]] {
+    let migrate = desk.gate(&["migrate-config"]);
+    assert_eq!(migrate.status.code(), Some(1));
+    assert!(
+        stderr(&migrate).contains("Linux only"),
+        "{}",
+        stderr(&migrate)
+    );
+    for args in [
+        &["service"][..],
+        &["service", "restart"],
+        &["service", "start", "now"],
+        &["agent", "--often"],
+    ] {
         let output = desk.gate(args);
-        assert_eq!(output.status.code(), Some(1), "{args:?}");
-        assert!(stderr(&output).contains("Windows"), "{}", stderr(&output));
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(stderr(&output).contains("Usage: desk-gate "), "{args:?}");
         assert_eq!(stdout(&output), "");
+    }
+    let run = desk.gate(&["service", "run"]);
+    assert_eq!(run.status.code(), Some(1));
+    assert!(
+        stderr(&run).contains("desk-gate service start"),
+        "{}",
+        stderr(&run)
+    );
+    let help = desk.gate(&["help", "service"]);
+    assert!(help.status.success());
+    assert!(stdout(&help).contains("uninstall"), "{}", stdout(&help));
+    let usage = stdout(&desk.gate(&["help"]));
+    assert!(
+        usage.contains(r"C:\ProgramData\desk-gate\desk-gate.toml"),
+        "{usage}"
+    );
+    assert!(
+        !usage.contains("journalctl") && !usage.contains("/etc/"),
+        "{usage}"
+    );
+    for name in ["daemon", "agent", "load", "close", "allow", "probe"] {
+        let help = stdout(&desk.gate(&["help", name]));
+        for linux in ["systemctl", "sudo", "nft", "CAP_NET_ADMIN", "/etc/", "root"] {
+            assert!(!help.contains(linux), "help {name} says {linux}:\n{help}");
+        }
     }
     assert_eq!(std::fs::read_dir(&desk.run).unwrap().count(), 0);
 }
@@ -758,5 +802,8 @@ fn probe_reads_this_machine() {
     );
     assert!(said.contains("\nsession "), "{said}");
     assert!(said.contains("\ndesk: "), "{said}");
+    assert!(said.contains("\nservice: "), "{said}");
+    assert!(said.contains("\nfirewall: "), "{said}");
+    assert!(said.contains("\nruntime directory: "), "{said}");
     assert_eq!(std::fs::read_dir(&desk.run).unwrap().count(), 0);
 }
