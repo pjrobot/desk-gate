@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-rc.3 (2026-12-24)
 
 - **Packages for Debian and Ubuntu (`.deb`), Fedora and openSUSE (`.rpm`) and Arch
   (`.pkg.tar.zst`)**, beside the tarball in each release, for x86_64 and aarch64. A package

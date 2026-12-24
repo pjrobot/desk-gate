@@ -8,6 +8,10 @@ unprivileged `agent` in the person's session that reports idle, and the CLI. Lin
 far; Windows and macOS backends are planned. Release 0.1 was a bash script, retired in 0.2;
 it is in the `v0.1.0` tag, and `migrate-config` still reads its config.
 
+The README is for someone deciding whether to install it and then installing it: keep it
+short. Detail goes in `docs/` (integrating, troubleshooting, upgrading from 0.1, what it has
+been run on), and the README links there.
+
 The tray app (`app/`) is a Tauri app that shows the daemon's state and asks it for
 overrides. It is not released. `docs/tray-app.md` says what it is and what has been run.
 
@@ -66,7 +70,8 @@ Run it after any change to `src/ruleset.rs`, `src/daemon.rs`, `src/cli.rs`,
 
 `desk-gate probe [SECONDS]` prints what the backends read on the machine it is run on
 (sessions, memory, the kernel log, and with a number the idle source) and changes nothing.
-Use it to check a desktop or distribution before claiming it in the README.
+Use it to check a desktop or distribution before claiming it in the README or in
+`docs/compatibility.md`.
 
 ## Layout
 
@@ -142,7 +147,7 @@ when a tag arrives there.
 
 1. In one PR: set `version` in `Cargo.toml` (and run `cargo check` so `Cargo.lock`
    follows), and turn `(unreleased)` in `CHANGELOG.md` into the date. Check the README's
-   requirements table still says only what has been run.
+   requirements table and `docs/compatibility.md` still say only what has been run.
 2. Merge, then tag the merge commit `v<version>` on Forgejo and push the tag.
 3. The push mirror carries the tag to GitHub. The workflow stops unless the tag equals
    the crate version and the changelog has a dated section for it. It then runs `check`,
@@ -170,7 +175,7 @@ when a tag arrives there.
 - **The memory floor and the GPU-reset cooldown come before overrides** in the decision. An
   `allow` must never get past them.
 - **The state file's format is an interface**: `<allowed|blocked> <since> <reason>`, with the
-  reasons the README lists. Other tools parse it. Changing a reason string or the field order
+  reasons `docs/integrating.md` lists. Other tools parse it. Changing a reason string or the field order
   is a breaking change: say so in the changelog. The tests in `src/state.rs` and
   `src/decide.rs` pin it.
 - **So is what `status` prints**, including the `watcher not running` line on standard
@@ -182,7 +187,7 @@ when a tag arrives there.
   delay, never immediately, so in-flight calls can finish.
 - **The table is desk-gate's own** (`inet desk_gate`, priority `filter - 5`). Never touch the
   distro firewall's tables.
-- **The README's requirements table is part of the product.** Don't claim a desktop,
+- **The README's requirements table and `docs/compatibility.md` are part of the product.** Don't claim a desktop,
   compositor, distribution or architecture that hasn't actually been run.
 - **The daemon trusts the socket, not the request.** Who a peer is comes from
   `SO_PEERCRED`. Idle reports count only from the user whose session is at the desk, overrides
