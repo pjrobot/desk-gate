@@ -14,10 +14,17 @@
   `daemon` runs it in the foreground; `load`, `close` and `probe` work there too. What it
   does not do: gate a local account's connections, cool down after a GPU reset, or keep
   established connections for the drain time when the service stops or dies (they are cut
-  at once). There is no installer and nothing is signed. Nothing changes on Linux. `docs/windows.md`
+  at once). Nothing is signed. Nothing changes on Linux. `docs/windows.md`
   says what has been run, all of it in CI.
 - **The tray app reaches the daemon's named pipe on Windows.** Compiled and tested against a
   stand-in there; never run against a daemon.
+- **A Windows installer (`.msi`), not released and not signed.** It puts the program in
+  Program Files and on `PATH`, and registers the service through `desk-gate service
+  install`. A first install starts nothing; installing over a running service restarts it;
+  an uninstall removes the service and desk-gate's firewall filters and leaves the config.
+  CI installs, reinstalls and uninstalls it on a Windows runner.
+- **`desk-gate.exe` carries its product name and version**, as Explorer's Properties shows
+  them.
 
 ## 0.2.0-rc.3 (2026-12-24)
 
