@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Packages for Debian and Ubuntu (`.deb`), Fedora and openSUSE (`.rpm`) and Arch
+  (`.pkg.tar.zst`)**, beside the tarball in each release, for x86_64 and aarch64. A package
+  installs under `/usr`, creates the daemon's user, and writes a config only if there is
+  none. It enables and starts nothing. An upgrade restarts a running daemon; a removal
+  stops it and takes its table out of the firewall, and leaves the config. Each is
+  installed and removed in a Debian, Fedora and Arch container before a release; the
+  aarch64 ones are built and not run.
 - **`desk-gate close` no longer fails against a firewall table that is not this
   version's.** The unit runs it after the daemon stops. On the restart that upgrades from
   0.1 it met 0.1's table, whose sets have other names, and the stop was reported as failed

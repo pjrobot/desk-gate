@@ -53,7 +53,10 @@ jobs:
       - name: Test the static build
         run: mise-tasks/test-static
 
-      - name: Build the release tarballs
+      # The packages are built here and installed nowhere: that needs a
+      # container for each distribution, and this job is one itself. The
+      # GitHub mirror's copy of this job runs scripts/check-packages.sh.
+      - name: Build the release tarballs and packages
         run: mise-tasks/dist
 
       - name: Check the release tarballs

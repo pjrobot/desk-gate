@@ -49,11 +49,16 @@ jobs:
       - name: Test the static build
         run: mise-tasks/test-static
 
-      - name: Build the release tarballs
+      - name: Build the release tarballs and packages
         run: mise-tasks/dist
 
       - name: Check the release tarballs
         run: scripts/check-dist.sh
+
+      # Here only: it installs each package in a Debian, Fedora and Arch
+      # container, and Forgejo's jobs are containers themselves.
+      - name: Install and remove the packages
+        run: scripts/check-packages.sh
 
       - name: Scan the history for secrets
         run: trufflehog git file://. --results=verified,unknown --fail --no-update

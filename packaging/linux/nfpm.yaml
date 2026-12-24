@@ -1,0 +1,102 @@
+# What the .deb, .rpm and Arch packages hold, for nfpm (https://nfpm.goreleaser.com).
+# scripts/package.sh runs it once for each format and architecture, from inside
+# a copy of the release tree (scripts/dist.sh) whose units name /usr/bin and
+# which has packaging/linux/package/ beside them: every `src` and script below
+# is a path in that copy. It sets:
+#   PKG_VERSION  the version in Cargo.toml, written as the format orders it:
+#                a release candidate must sort before its release
+#   PKG_ARCH     amd64 or arm64
+#
+# A package installs under /usr, where a distribution's own files go; the
+# tarball's install.sh installs under /usr/local and /etc. The two can sit side
+# by side, and then the tarball's units win: remove one before using the other.
+name: desk-gate
+arch: ${PKG_ARCH}
+platform: linux
+version: ${PKG_VERSION}
+version_schema: none
+release: "1"
+section: net
+priority: optional
+maintainer: pjrobot <6051189+pjrobot@users.noreply.github.com>
+description: Keep automated clients off a desktop's GPU services while someone is using it
+homepage: https://github.com/pjrobot/desk-gate
+license: MIT
+
+depends:
+  - nftables
+  - systemd
+
+contents:
+  - src: desk-gate
+    dst: /usr/bin/desk-gate
+    file_info: { mode: 0755 }
+  - src: systemd/desk-gate.service
+    dst: /usr/lib/systemd/system/desk-gate.service
+    file_info: { mode: 0644 }
+  - src: systemd/desk-gate-agent.service
+    dst: /usr/lib/systemd/user/desk-gate-agent.service
+    file_info: { mode: 0644 }
+  - src: sysusers.d/desk-gate.conf
+    dst: /usr/lib/sysusers.d/desk-gate.conf
+    file_info: { mode: 0644 }
+
+  - src: completions/desk-gate.bash
+    dst: /usr/share/bash-completion/completions/desk-gate
+    file_info: { mode: 0644 }
+  - src: completions/desk-gate.fish
+    dst: /usr/share/fish/vendor_completions.d/desk-gate.fish
+    file_info: { mode: 0644 }
+  # zsh reads a distribution's completions from a different place on Debian.
+  - src: completions/_desk-gate
+    dst: /usr/share/zsh/vendor-completions/_desk-gate
+    file_info: { mode: 0644 }
+    packager: deb
+  - src: completions/_desk-gate
+    dst: /usr/share/zsh/site-functions/_desk-gate
+    file_info: { mode: 0644 }
+    packager: rpm
+  - src: completions/_desk-gate
+    dst: /usr/share/zsh/site-functions/_desk-gate
+    file_info: { mode: 0644 }
+    packager: archlinux
+
+  # The config is not a packaged file: the install script writes it from this
+  # example only when there is none, so a config that is already there (from
+  # the tarball, or from a config manager) is never in the package's way. The
+  # example is not under /usr/share/doc, which a minimal Debian leaves out.
+  - src: desk-gate.toml.example
+    dst: /usr/share/desk-gate/desk-gate.toml.example
+    file_info: { mode: 0644 }
+  - src: systemd/ollama.service.d/desk-gate.conf
+    dst: /usr/share/desk-gate/ollama.service.d/desk-gate.conf
+    file_info: { mode: 0644 }
+  - src: README.md
+    dst: /usr/share/doc/desk-gate/README.md
+    file_info: { mode: 0644 }
+  - src: CHANGELOG.md
+    dst: /usr/share/doc/desk-gate/CHANGELOG.md
+    file_info: { mode: 0644 }
+  - src: LICENSE
+    dst: /usr/share/doc/desk-gate/copyright
+    file_info: { mode: 0644 }
+    packager: deb
+  - src: LICENSE
+    dst: /usr/share/licenses/desk-gate/LICENSE
+    file_info: { mode: 0644 }
+    packager: rpm
+  - src: LICENSE
+    dst: /usr/share/licenses/desk-gate/LICENSE
+    file_info: { mode: 0644 }
+    packager: archlinux
+
+scripts:
+  postinstall: package/postinstall.sh
+  preremove: package/preremove.sh
+  postremove: package/postremove.sh
+
+archlinux:
+  packager: pjrobot <6051189+pjrobot@users.noreply.github.com>
+  # pacman runs a different function on an upgrade.
+  scripts:
+    postupgrade: package/postinstall.sh

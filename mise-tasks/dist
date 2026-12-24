@@ -1,11 +1,13 @@
 #!/bin/sh
-#MISE description="Build the static release binaries and their tarballs into target/dist"
+#MISE description="Build the static release binaries, their tarballs and packages into target/dist"
 # What a release publishes, for each architecture named (default: x86_64 and
-# aarch64): a static musl binary, the tarball around it and its SHA-256.
+# aarch64): a static musl binary, the tarball around it, and a .deb, .rpm and
+# Arch package of the same tree (scripts/package.sh), each with its SHA-256.
 # Needs the musl targets of the pinned toolchain
 # (rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl);
 # linking is done by the toolchain's own rust-lld (.cargo/config.toml), so no
-# C cross-compiler is needed.
+# C cross-compiler is needed. The packages need nfpm
+# (scripts/install-ci-tools.sh installs the pinned one).
 #
 # Usage: mise-tasks/dist [ARCH...]
 set -eu
@@ -16,4 +18,6 @@ for arch in "$@"; do
     target="$arch-unknown-linux-musl"
     cargo build --release --locked --target "$target"
     scripts/dist.sh --archive "target/$target/release/desk-gate" "$arch" target/dist
+    version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+    scripts/package.sh "target/dist/desk-gate-$version-linux-$arch" "$arch" target/dist
 done

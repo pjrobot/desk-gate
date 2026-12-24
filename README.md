@@ -78,7 +78,49 @@ it somewhere this table calls untested, an issue saying what it printed is welco
 
 ## Install
 
-Download the tarball for your architecture from the
+### With a package
+
+Each [release](https://github.com/pjrobot/desk-gate/releases/latest) has a package for
+Debian and Ubuntu, Fedora and openSUSE, and Arch, for x86_64 and aarch64. Download the one
+for your system, check it, and install it with your package manager:
+
+```sh
+arch=$(uname -m)   # x86_64 or aarch64
+ext=deb            # or rpm, or pkg.tar.zst
+curl -fsSLO "https://github.com/pjrobot/desk-gate/releases/latest/download/desk-gate-linux-$arch.$ext"
+curl -fsSLO "https://github.com/pjrobot/desk-gate/releases/latest/download/desk-gate-linux-$arch.$ext.sha256"
+sha256sum -c "desk-gate-linux-$arch.$ext.sha256"
+
+sudo apt install "./desk-gate-linux-$arch.deb"          # Debian, Ubuntu
+sudo dnf install "./desk-gate-linux-$arch.rpm"          # Fedora
+sudo zypper install --allow-unsigned-rpm "./desk-gate-linux-$arch.rpm"   # openSUSE
+sudo pacman -U "./desk-gate-linux-$arch.pkg.tar.zst"    # Arch
+```
+
+The package puts the program in `/usr/bin` and brings in `nftables`. It creates the
+`desk-gate` user and writes a commented config to `/etc/desk-gate/desk-gate.toml` if there
+is none; a config that is already there is left alone. It starts and enables nothing:
+
+```sh
+sudoedit /etc/desk-gate/desk-gate.toml          # who to gate: see Configure
+sudo systemctl enable --now desk-gate           # the daemon
+systemctl --user enable --now desk-gate-agent   # as yourself, in your graphical session
+desk-gate status
+```
+
+An upgrade restarts the daemon if it was running. Removing the package stops the daemon
+and deletes its firewall table, so nobody stays gated, and leaves your config and the
+`desk-gate` user. The packages are not signed with a distribution key: the checksum and
+the build attestation below are what vouch for them. They have been installed and removed
+on Debian, Fedora and Arch in containers; openSUSE and Ubuntu have not been run, and nor
+have the aarch64 packages.
+
+If you installed from the tarball before, remove that install first (its `uninstall.sh`):
+its units in `/etc/systemd` would override the package's.
+
+### From the tarball
+
+For any other distribution, download the tarball for your architecture from the
 [latest release](https://github.com/pjrobot/desk-gate/releases/latest), check it, and run
 its install script:
 
@@ -93,8 +135,9 @@ less install.sh    # it is short: read what it will do
 sudo ./install.sh
 ```
 
-With the GitHub CLI you can also check that the tarball was built by this repository's
-release workflow: `gh attestation verify desk-gate-linux-$arch.tar.gz --repo pjrobot/desk-gate`.
+With the GitHub CLI you can also check that a tarball or package was built by this
+repository's release workflow:
+`gh attestation verify desk-gate-linux-$arch.tar.gz --repo pjrobot/desk-gate`.
 
 `install.sh` copies the program to `/usr/local/bin`, the two units and the daemon's
 sysusers entry under `/etc`, shell completions, and a commented config to
@@ -118,7 +161,8 @@ through the same script.
 **Optionally, start the gate before Ollama**, so nothing gets in before the table is
 loaded: copy `/usr/local/share/doc/desk-gate/ollama.service.d/desk-gate.conf` to
 `/etc/systemd/system/ollama.service.d/` (the tarball has it as
-`systemd/ollama.service.d/desk-gate.conf`). The same two lines work for any other GPU
+`systemd/ollama.service.d/desk-gate.conf`; a package has it in
+`/usr/share/desk-gate/ollama.service.d/`). The same two lines work for any other GPU
 service.
 
 Other units may depend on `desk-gate.service` by name, with `After=`, `Wants=` or
@@ -127,7 +171,7 @@ started only when the daemon reports that the table is loaded, blocked, so whate
 ordered after it never runs ahead of the gate. Prefer `Wants=` to `Requires=` unless the
 dependent should be stopped whenever desk-gate is stopped or restarted by hand.
 
-To remove it again, run `sudo ./uninstall.sh` from the same directory. It leaves your
+To remove a tarball install again, run `sudo ./uninstall.sh` from the same directory. It leaves your
 config and the `desk-gate` user, and says how to remove those.
 
 ## Configure

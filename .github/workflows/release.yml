@@ -2,10 +2,11 @@ name: Release
 
 # Publishes a GitHub release when a version tag (v0.2.0, ...) arrives on the
 # mirror. The tag is pushed to Forgejo, and the mirror carries it here. The
-# release holds one tarball for each architecture (a static binary, its
-# units, completions and install.sh) with a SHA-256 file beside each, which
-# is what the README's install steps download, and a signed build provenance
-# attestation for each tarball (`gh attestation verify`).
+# release holds, for each architecture, one tarball (a static binary, its
+# units, completions and install.sh) and a .deb, .rpm and Arch package of the
+# same tree, with a SHA-256 file beside each, which is what the README's
+# install steps download, and a signed build provenance attestation for each
+# of them (`gh attestation verify`).
 #
 # Everything is built and checked by the same tasks CI runs, so a release
 # cannot be made from a tree CI would refuse.
@@ -66,16 +67,23 @@ jobs:
       - name: Test the static build
         run: mise-tasks/test-static
 
-      - name: Build the release tarballs
+      - name: Build the release tarballs and packages
         run: mise-tasks/dist
 
       - name: Check the release tarballs
         run: scripts/check-dist.sh
 
-      - name: Attest where the tarballs were built
+      - name: Install and remove the packages
+        run: scripts/check-packages.sh
+
+      - name: Attest where the tarballs and packages were built
         uses: actions/attest@v4
         with:
-          subject-path: target/dist/desk-gate-linux-*.tar.gz
+          subject-path: |
+            target/dist/desk-gate-linux-*.tar.gz
+            target/dist/desk-gate-linux-*.deb
+            target/dist/desk-gate-linux-*.rpm
+            target/dist/desk-gate-linux-*.pkg.tar.zst
 
       - name: Publish
         env:
@@ -87,6 +95,9 @@ jobs:
           case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" \
             target/dist/desk-gate-linux-*.tar.gz \
-            target/dist/desk-gate-linux-*.tar.gz.sha256 \
+            target/dist/desk-gate-linux-*.deb \
+            target/dist/desk-gate-linux-*.rpm \
+            target/dist/desk-gate-linux-*.pkg.tar.zst \
+            target/dist/desk-gate-linux-*.sha256 \
             --title "desk-gate $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" \
             $prerelease
