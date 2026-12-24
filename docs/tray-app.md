@@ -1,8 +1,8 @@
 # The tray app
 
 A small desktop app that shows the gate's state in the system tray and lets the person at the
-desk override it. It is not released, and it needs the Rust daemon
-([Trying the Rust version](trying-the-rust-version.md)): the bash script has no socket to ask.
+desk override it. It is not released, and it needs desk-gate 0.2 or
+later: 0.1, the bash script, has no socket to ask.
 
 It is a client and nothing more. It holds no privileges and never touches the firewall. It
 asks the daemon over the same socket as the command line, and the daemon decides whether this
@@ -57,7 +57,7 @@ Started a second time, it shows the window of the copy already running.
 
 ## What has and has not been run
 
-- **Run:** on KDE Plasma (Wayland), against the Rust daemon: the icon registers in the tray,
+- **Run:** on KDE Plasma (Wayland), against the daemon: the icon registers in the tray,
   and the tooltip, the menu and the window show the daemon's verdict, or that it cannot be
   reached.
 - **Not run:** an override sent to a real daemon (the tests send them to a stand-in), a click
