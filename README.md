@@ -184,6 +184,29 @@ mise run test-netns   # the daemon against real nftables and TCP, in an unprivil
 The tests need no root and change nothing on the machine. [`CLAUDE.md`](CLAUDE.md) has the
 layout, the invariants and how a release is made.
 
+## Code signing policy
+
+The Windows program is signed. Free code signing provided by
+[SignPath.io](https://about.signpath.io/), certificate by
+[SignPath Foundation](https://signpath.org/).
+
+- **Authors and reviewers:** [pjrobot](https://github.com/pjrobot). A change from anyone
+  else arrives as a pull request and is reviewed before it is merged.
+- **Approvers:** [pjrobot](https://github.com/pjrobot). Every release is approved by hand
+  before it is signed.
+
+Only what the release workflow builds from this repository, on GitHub's own runners from a
+version tag, is signed.
+
+**Privacy.** This program will not transfer any information to other networked systems
+unless specifically requested by the user or the person installing or operating it. The
+daemon opens no network connection at all: it talks to the firewall and to its own agent
+and CLI on the same machine.
+
+**What it changes on your system.** Installing registers a service and, once that service
+first starts, adds desk-gate's own filters to the firewall; [Windows](docs/windows.md)
+says exactly what goes where. Uninstalling removes all of it, and the same page says how.
+
 ## Licence
 
 [MIT](LICENSE).
