@@ -1,6 +1,6 @@
 [package]
 name = "desk-gate"
-version = "0.2.0-rc.2"
+version = "0.2.0-rc.3"
 edition = "2024"
 rust-version = "1.99"
 description = "Keep automated clients off a desktop's GPU services while someone is using it"
