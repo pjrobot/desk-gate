@@ -286,8 +286,11 @@ mod tests {
     }
 
     #[test]
-    fn the_shipped_example_migrates_to_the_defaults() {
-        let example = include_str!("../desk-gate.conf.example");
+    fn the_example_0_1_shipped_migrates_to_the_defaults() {
+        // desk-gate.conf.example as released in 0.1.0. It documents every
+        // setting the script read from its file, and 0.1 is finished, so
+        // this is the whole of what a migration can meet.
+        let example = include_str!("../tests/fixtures/desk-gate-0.1.conf");
         assert_eq!(config(example), Config::default());
         // And with every setting it documents switched on, at the value shown.
         let uncommented: String = example
@@ -305,33 +308,6 @@ mod tests {
             SETTINGS.len()
         );
         assert_eq!(Config::parse(&migrated.toml).unwrap(), Config::default());
-    }
-
-    #[test]
-    fn every_setting_the_bash_version_reads_is_mapped() {
-        let script = include_str!("../desk-gate");
-        for (old, _, _) in SETTINGS {
-            assert!(
-                script.contains(&format!("${{{old}:-")),
-                "{old} is not read by the script"
-            );
-        }
-        // Nothing the script reads from its file is missing here.
-        let mut read: Vec<&str> = script
-            .match_indices("${DESK_GATE_")
-            .map(|(at, _)| {
-                let name = &script[at + 2..];
-                &name[..name
-                    .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-                    .unwrap()]
-            })
-            .filter(|name| !TEST_ONLY.contains(name))
-            .collect();
-        read.sort_unstable();
-        read.dedup();
-        let mut mapped: Vec<&str> = SETTINGS.iter().map(|(old, _, _)| *old).collect();
-        mapped.sort_unstable();
-        assert_eq!(read, mapped);
     }
 
     #[test]

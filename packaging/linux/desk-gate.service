@@ -1,5 +1,5 @@
-# The Rust daemon's unit. Not installed by anything yet: the released
-# desk-gate is still the bash script, whose unit is systemd/desk-gate.service.
+# desk-gate's daemon. install.sh puts it in /etc/systemd/system/ and rewrites
+# /usr/local/bin to its PREFIX.
 [Unit]
 Description=desk-gate (keep automated clients off GPU services while the desktop is in use)
 Documentation=https://github.com/pjrobot/desk-gate
@@ -9,7 +9,15 @@ After=network-pre.target systemd-logind.service dbus.service
 StartLimitIntervalSec=0
 
 [Service]
-Type=simple
+# The daemon says when it is ready (sd_notify): once the table is loaded,
+# blocked, its socket is listening and the first verdict is written. A unit
+# ordered After= this one, or that Requires= it, starts no earlier than that.
+Type=notify
+NotifyAccess=main
+# A stop signals the daemon alone. It finishes the firewall update it is in,
+# shuts the gate and exits; nft is never killed in the middle of one. What is
+# left when it has gone (the kernel-log reader) is then killed.
+KillMode=mixed
 # Its own system user (sysusers.d/desk-gate.conf), never the desktop's and
 # never root: the daemon refuses to run as root. It reads the sessions from
 # logind over the system bus, so it needs nothing of any user's session.

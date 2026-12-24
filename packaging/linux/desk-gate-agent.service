@@ -1,7 +1,8 @@
 # The agent's unit, for `systemd --user`: it runs in each person's graphical
 # session and tells the daemon when the desk is idle. Without it the daemon
 # still opens the gate on lock, logout and switching away, but never on idle.
-# Goes in /etc/systemd/user/ (for everyone) or ~/.config/systemd/user/.
+# install.sh puts it in /etc/systemd/user/ (for everyone); each person, or
+# `systemctl --global`, enables it.
 [Unit]
 Description=desk-gate agent (reports an idle desk to the desk-gate daemon)
 Documentation=https://github.com/pjrobot/desk-gate

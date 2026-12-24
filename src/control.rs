@@ -28,6 +28,11 @@ pub const IDLE_REPEAT: Duration = Duration::from_secs(15);
 /// before answering with the verdict as it stands.
 const ACT_WAIT: Duration = Duration::from_secs(3);
 
+/// The refusals, as the daemon words them. The CLI adds what to do next.
+pub const NOT_THE_DESK: &str = "only the user at the desk, or root, may override the gate";
+pub const GATED: &str = "a gated user may not override the gate";
+pub const NO_STATE: &str = "no state yet";
+
 /// Who sent a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Peer {
@@ -166,9 +171,9 @@ impl Control {
             let mut inner = self.lock();
             if !self.may_override(peer.uid, inner.desk_uid) {
                 return Response::error(if self.gated_uids.contains(&peer.uid) {
-                    "a gated user may not override the gate"
+                    GATED
                 } else {
-                    "only the user at the desk, or root, may override the gate"
+                    NOT_THE_DESK
                 });
             }
             if let Err(e) = self.persist(override_) {
@@ -191,7 +196,7 @@ impl Control {
     fn status_response(&self) -> Response {
         match self.lock().status.clone() {
             Some(status) => Response::status(status),
-            None => Response::error("no state yet"),
+            None => Response::error(NO_STATE),
         }
     }
 
@@ -284,6 +289,30 @@ pub(crate) mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
+
+    /// Writes an executable script for a test to run in place of a program.
+    ///
+    /// The file is written by another process, not by this one. If this
+    /// process held it open for writing, a test on another thread that
+    /// started a child at that moment would pass the open file on to it, and
+    /// running the script would fail with "Text file busy" until that child
+    /// let go.
+    pub(crate) fn write_script(path: &std::path::Path, text: &str) {
+        use std::io::Write as _;
+        let mut writer = std::process::Command::new("/bin/sh")
+            .args(["-c", "cat >\"$1\" && chmod 0755 \"$1\"", "sh"])
+            .arg(path)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        writer
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(text.as_bytes())
+            .unwrap();
+        assert!(writer.wait().unwrap().success());
+    }
 
     /// A private runtime directory, removed when dropped.
     pub(crate) struct RunDir(pub PathBuf);

@@ -25,16 +25,10 @@ jobs:
         with:
           fetch-depth: 0 # the secret scan reads the whole history
 
-      - name: Install shellcheck, bats and trufflehog
+      - name: Install shellcheck, trufflehog and cargo-deny
         run: |
           scripts/install-ci-tools.sh "$RUNNER_TEMP/tools"
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
-
-      - name: Lint
-        run: mise-tasks/lint
-
-      - name: Test
-        run: mise-tasks/test
 
       - name: Install the Rust toolchain
         run: |
@@ -43,11 +37,23 @@ jobs:
           echo "RUSTUP_HOME=$RUNNER_TEMP/rust/rustup" >> "$GITHUB_ENV"
           echo "CARGO_HOME=$RUNNER_TEMP/rust/cargo" >> "$GITHUB_ENV"
 
-      - name: Lint (Rust)
-        run: mise-tasks/lint-rust
+      - name: Lint
+        run: mise-tasks/lint
 
-      - name: Test (Rust)
-        run: mise-tasks/test-rust
+      - name: Test
+        run: mise-tasks/test
+
+      - name: Check the dependencies
+        run: mise-tasks/deny
+
+      - name: Test the static build
+        run: mise-tasks/test-static
+
+      - name: Build the release tarballs
+        run: mise-tasks/dist
+
+      - name: Check the release tarballs
+        run: scripts/check-dist.sh
 
       - name: Scan the history for secrets
         run: trufflehog git file://. --results=verified,unknown --fail --no-update

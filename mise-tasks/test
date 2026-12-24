@@ -1,5 +1,6 @@
 #!/bin/sh
-#MISE description="Run the bats suites in test/"
+#MISE description="Run the unit, CLI and install tests"
+# CI runs this file directly (.forgejo/ and .github/ workflows), so it needs nothing from mise.
 set -eu
 cd "$(dirname "$0")/.."
-bats test/
+cargo test --locked

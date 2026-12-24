@@ -5,6 +5,7 @@ pub mod idle;
 pub mod journal;
 pub mod logind;
 pub mod nft;
+pub mod notify;
 pub mod sockdiag;
 
 use std::os::unix::net::UnixStream;
@@ -50,4 +51,25 @@ pub fn peer_uid(stream: &UnixStream) -> std::io::Result<u32> {
 /// The uid this process runs as.
 pub fn own_uid() -> u32 {
     rustix::process::getuid().as_raw()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::control::tests::RunDir;
+
+    // decide.bats: "unreadable memory fails closed": the read itself is the
+    // error the decision blocks on.
+    #[test]
+    fn meminfo_that_is_missing_or_lacks_the_line_is_an_error() {
+        let dir = RunDir::new();
+        let path = dir.0.join("meminfo");
+        let mut probe = ProcMeminfo { path: path.clone() };
+        assert!(probe.available_mib().is_err());
+        std::fs::write(&path, "MemTotal:       49000000 kB\n").unwrap();
+        let error = probe.available_mib().unwrap_err();
+        assert!(error.0.starts_with("no MemAvailable in "), "{error}");
+        std::fs::write(&path, "MemAvailable:   10485760 kB\n").unwrap();
+        assert_eq!(probe.available_mib(), Ok(10_240));
+    }
 }
