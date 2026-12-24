@@ -1,27 +1,32 @@
 name: Release
 
 # Publishes a GitHub release when a version tag (v0.2.0, ...) arrives on the
-# mirror. The tag is pushed to Forgejo, and the mirror carries it here. The
-# release holds, for each architecture, one tarball (a static binary, its
-# units, completions and install.sh) and a .deb, .rpm and Arch package of the
-# same tree, with a SHA-256 file beside each, which is what the README's
-# install steps download, and a signed build provenance attestation for each
-# of them (`gh attestation verify`).
+# mirror. The tag is pushed to Forgejo, and the mirror carries it here.
 #
-# Everything is built and checked by the same tasks CI runs, so a release
-# cannot be made from a tree CI would refuse.
+# The release holds, for Linux on each architecture, one tarball (a static
+# binary, its units, completions and install.sh) and a .deb, .rpm and Arch
+# package of the same tree; and for Windows on x86_64 the installer (.msi) and
+# the bare program (.exe), neither signed. A SHA-256 file sits beside each,
+# which is what the README's install steps download, and each has a signed
+# build provenance attestation (`gh attestation verify`).
+#
+# Everything is built and checked by the same tasks and the same Windows
+# workflow CI runs, so a release cannot be made from a tree CI would refuse.
+#
+# Started by hand (Actions, Release, Run workflow) it is a rehearsal: it
+# builds and checks every file and keeps them as artifacts of the run, and
+# publishes nothing.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
+# Only `publish` gets more, and only what it needs.
 permissions:
-  contents: write # create the release
-  id-token: write # the signing certificate for the attestation
-  attestations: write # store the attestation
-  artifact-metadata: write # the attestation's storage record
+  contents: read
 
 jobs:
-  release:
+  linux:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -33,18 +38,8 @@ jobs:
       # version whose changelog section is missing or still says unreleased,
       # stops here.
       - name: The tag matches the crate version and the changelog
-        run: |
-          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
-          test "$GITHUB_REF_NAME" = "v$version"
-          # The changelog section for this version, without its heading.
-          awk -v v="$version" \
-            '/^## / { p = (index($0, "## " v " ") == 1 || $0 == "## " v); next } p' \
-            CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          test -s "$RUNNER_TEMP/notes.md"
-          if grep -q "^## $version (unreleased)" CHANGELOG.md; then
-            echo "CHANGELOG.md still says $version is unreleased: give it its date" >&2
-            exit 1
-          fi
+        if: github.ref_type == 'tag'
+        run: scripts/release-notes.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/notes.md"
 
       - name: Install shellcheck, trufflehog and cargo-deny
         run: |
@@ -76,14 +71,79 @@ jobs:
       - name: Install and remove the packages
         run: scripts/check-packages.sh
 
-      - name: Attest where the tarballs and packages were built
-        uses: actions/attest@v4
+      - name: Keep the tarballs and packages for the publish job
+        uses: actions/upload-artifact@v7
         with:
-          subject-path: |
+          name: desk-gate-linux
+          path: |
             target/dist/desk-gate-linux-*.tar.gz
             target/dist/desk-gate-linux-*.deb
             target/dist/desk-gate-linux-*.rpm
             target/dist/desk-gate-linux-*.pkg.tar.zst
+            target/dist/desk-gate-linux-*.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  # The program and its installer, tested, built and installed on a Windows
+  # runner exactly as CI does it.
+  windows:
+    uses: ./.github/workflows/windows.yml
+
+  publish:
+    needs: [linux, windows]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the release
+      id-token: write # the signing certificate for the attestation
+      attestations: write # store the attestation
+      artifact-metadata: write # the attestation's storage record
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Write the release notes
+        run: scripts/release-notes.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/notes.md"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: desk-gate-linux
+          path: release
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: desk-gate-windows-x86_64-msi
+          path: release
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: desk-gate-windows-x86_64
+          path: release/exe
+
+      # The bare program, for anyone who would rather not run an installer,
+      # named like the other files and with a checksum like theirs.
+      - name: Name the Windows program and check every checksum
+        working-directory: release
+        run: |
+          mv exe/desk-gate.exe desk-gate-windows-x86_64.exe
+          rmdir exe
+          sha256sum desk-gate-windows-x86_64.exe > desk-gate-windows-x86_64.exe.sha256
+          for sum in *.sha256; do sha256sum -c "$sum"; done
+          # Sixteen for Linux and four for Windows: a file that went missing
+          # on the way stops the release.
+          test "$(find . -type f | wc -l)" -eq 20
+          ls -l
+
+      - name: Attest where the files were built
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            release/desk-gate-linux-*.tar.gz
+            release/desk-gate-linux-*.deb
+            release/desk-gate-linux-*.rpm
+            release/desk-gate-linux-*.pkg.tar.zst
+            release/desk-gate-windows-*.msi
+            release/desk-gate-windows-*.exe
 
       - name: Publish
         env:
@@ -93,11 +153,6 @@ jobs:
           # become what releases/latest points at.
           prerelease=""
           case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" \
-            target/dist/desk-gate-linux-*.tar.gz \
-            target/dist/desk-gate-linux-*.deb \
-            target/dist/desk-gate-linux-*.rpm \
-            target/dist/desk-gate-linux-*.pkg.tar.zst \
-            target/dist/desk-gate-linux-*.sha256 \
+          gh release create "$GITHUB_REF_NAME" release/* \
             --title "desk-gate $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" \
             $prerelease

@@ -1,14 +1,16 @@
 # Windows
 
-The Windows version is in the source and not released. It has never run on a real desktop:
-everything known about it comes from a CI machine.
+The Windows version is a preview. It has never run on a real desktop: everything known
+about it comes from a CI machine.
 
 ## Installing it
 
-Nothing is released or signed yet. CI builds an installer,
-`desk-gate-windows-x86_64.msi`, and installs, reinstalls and uninstalls it on a Windows
-runner; it has not been run on a real desktop. Because it is unsigned, SmartScreen warns
-about it, and a machine with Smart App Control on refuses it.
+From the release after 0.2.0-rc.3, each [release](https://github.com/pjrobot/desk-gate/releases)
+has an installer, `desk-gate-windows-x86_64.msi`, and the bare program,
+`desk-gate-windows-x86_64.exe`, each with a `.sha256` beside it. Before a release the
+installer is installed, reinstalled and uninstalled on a Windows runner; it has not been
+run on a real desktop. Neither file is signed, so SmartScreen warns about them, and a
+machine with Smart App Control on refuses them.
 
 The installer puts `desk-gate.exe` in `C:\Program Files\desk-gate`, adds that folder to the
 machine's `PATH`, and runs `desk-gate service install`. It starts nothing. Then, from an
@@ -24,7 +26,8 @@ Installing a newer version over it stops the service, replaces the program and s
 service again if it was running; the firewall block stays in place throughout. Uninstalling
 from Settings runs `desk-gate service uninstall` and takes the folder off `PATH`.
 
-Without the installer: build with `cargo build --release` on Windows, put `desk-gate.exe`
+Without the installer: download `desk-gate-windows-x86_64.exe` and rename it, or build
+with `cargo build --release` on Windows; put `desk-gate.exe`
 where only administrators can change it (the service runs it as LocalSystem), and run
 `desk-gate service install` yourself before the steps above.
 

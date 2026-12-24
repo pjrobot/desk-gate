@@ -51,7 +51,7 @@ toolchain, the musl targets). The Forgejo workflow (`.forgejo/`) and the GitHub 
 stay the same. Only the checkout action differs there: each forge has its own
 (`data.forgejo.org/actions/checkout`, `actions/checkout`), versioned separately. The mirror's
 workflow also has `windows` and `windows-app`, which Forgejo cannot run: its runners are
-Linux.
+Linux. `windows` calls `.github/workflows/windows.yml`, which the release calls too.
 
 The tray app's tasks need more: Node and pnpm (`app/.node-version`, `packageManager` in
 `app/package.json`), and for the shell the development packages of WebKitGTK 4.1 and the tray
@@ -135,17 +135,17 @@ with or without administrator rights). `src/cli/windows.rs` puts them together: 
 `service`, `load`, `close`, `probe`. The design is the forge's issue 7.
 
 - **The installer is an MSI that nfpm writes** (`packaging/windows/nfpm.yaml`,
-  `scripts/package-msi.sh`), on Linux, around the `desk-gate.exe` the `windows` job built:
-  the `msi` job. It registers nothing itself. Its three scripts in
+  `scripts/package-msi.sh`), on Linux, around the `desk-gate.exe` the `build` job of
+  `.github/workflows/windows.yml` built: its `msi` job. It registers nothing itself. Its three scripts in
   `packaging/windows/package/` call `desk-gate service install` and `service uninstall`, so
   there is one way a service is registered, and keep the machine's `PATH`. They are `.cmd`
   because a PowerShell script hook fails under a Group Policy execution policy; the `PATH`
-  edit is an inline PowerShell command, which that policy does not cover. The `windows-msi`
+  edit is an inline PowerShell command, which that policy does not cover. The `check-msi`
   job runs `scripts/check-msi.ps1`: install, reinstall over the running service, uninstall.
   Never change `upgrade_code`. WiX is not used: its current releases come with a fee
   agreement.
-- **It is built and tested only in the mirror's CI** (`windows`, `msi`, `windows-msi`,
-  `windows-app`), on a runner
+- **It is built and tested only in the mirror's CI** (`windows.yml`'s `build`, `msi` and
+  `check-msi`, and `windows-app`), on a runner
   with administrator rights. Push the branch, wait for the mirror, then
   `gh workflow run ci.yml -R pjrobot/desk-gate --ref <branch>`. The firewall tests add and
   remove real filters under keys of their own (`Keys::for_tests`), and with
@@ -223,6 +223,10 @@ with or without administrator rights). `src/cli/windows.rs` puts them together: 
 Releases are published from the public GitHub mirror by `.github/workflows/release.yml`,
 when a tag arrives there.
 
+Before a release that changes the workflows, rehearse it: `gh workflow run release.yml -R
+pjrobot/desk-gate --ref <branch>` builds and checks every file, keeps them as artifacts and
+publishes nothing.
+
 1. In one PR: set `version` in `Cargo.toml` (and run `cargo check` so `Cargo.lock`
    follows), and turn `(unreleased)` in `CHANGELOG.md` into the date. Check the README's
    requirements table and `docs/compatibility.md` still say only what has been run.
@@ -232,9 +236,11 @@ when a tag arrives there.
    `deny` and `test-static`, builds static musl binaries for x86_64 and aarch64
    (`mise-tasks/dist`) and the packages around them, checks the tarballs
    (`scripts/check-dist.sh`), installs the packages in containers
-   (`scripts/check-packages.sh`), attests their build provenance, and publishes
-   `desk-gate-linux-<arch>.tar.gz`, `.deb`, `.rpm` and `.pkg.tar.zst` with a `.sha256`
-   beside each. The file names carry no version so that the README's
+   (`scripts/check-packages.sh`), and runs `windows.yml` as CI does. A last job, the only
+   one that may write, checks every checksum, attests the files' build provenance, and
+   publishes `desk-gate-linux-<arch>.tar.gz`, `.deb`, `.rpm` and `.pkg.tar.zst`, and
+   `desk-gate-windows-x86_64.msi` and `.exe` (unsigned), with a `.sha256` beside each.
+   `scripts/release-notes.sh` makes the notes from the changelog. The file names carry no version so that the README's
    `releases/latest/download/...` links keep working. A tag with a suffix
    (`v0.3.0-rc.1`) is published as a pre-release and does not become `latest`.
 4. Check the release: download a tarball and a package as the README says,

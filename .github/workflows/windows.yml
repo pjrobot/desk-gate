@@ -1,0 +1,133 @@
+name: Windows
+
+# The Windows program, tested, built and wrapped in its installer, and the
+# installer tried on a machine. CI and the release both call this, so a
+# release holds exactly what CI checks. It leaves two artifacts in the run
+# that called it: desk-gate-windows-x86_64 (the program) and
+# desk-gate-windows-x86_64-msi (the installer and its checksum).
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  # Windows. The forge's runners are Linux only, so this job exists on the
+  # mirror alone. The runner has administrator rights, which the firewall
+  # tests need: they add and remove real filters. It is also a machine to
+  # throw away, which the service tests need: they register the real service,
+  # start it, kill it and remove it again.
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Keep the repository's line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup toolchain install
+          cargo --version
+
+      - name: Lint
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+
+      # --nocapture: the firewall tests print what they found (how a refused
+      # connection fails, how long a dead daemon's filters last), and a test
+      # that could not run prints SKIPPED. DESK_GATE_TEST_WFP makes the
+      # firewall tests fail, not skip, if the runner is ever not elevated.
+      # DESK_GATE_TEST_SERVICE lets the service tests run at all: they change
+      # the machine, so nowhere else are they on. DESK_GATE_TEST_CTRL_BREAK
+      # makes not being able to send the foreground daemon a Ctrl-Break a
+      # failure too, and DESK_GATE_TEST_SESSION_CHANGE does the same for
+      # disconnecting the runner's own session and connecting it again.
+      - name: Test
+        env:
+          DESK_GATE_TEST_WFP: required
+          DESK_GATE_TEST_SERVICE: required
+          DESK_GATE_TEST_CTRL_BREAK: required
+          DESK_GATE_TEST_SESSION_CHANGE: required
+        run: cargo test --locked -- --nocapture
+
+      # A build to try on a real Windows desktop, which no runner is: it has
+      # no one signed in to lock, idle or return. Unsigned, and kept two weeks.
+      - name: Build the release binary
+        run: cargo build --locked --release
+
+      # What Explorer's Properties shows, and what a code-signing service
+      # checks before it signs: the name, and the version in Cargo.toml.
+      - name: The binary names itself and its version
+        shell: pwsh
+        run: |
+          $want = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"$' |
+            Select-Object -First 1).Matches.Groups[1].Value
+          $info = (Get-Item target/release/desk-gate.exe).VersionInfo
+          $info | Format-List ProductName, ProductVersion, FileVersion, FileDescription
+          if ($info.ProductName -ne 'desk-gate') { throw "ProductName is '$($info.ProductName)'" }
+          if ($info.ProductVersion -ne $want) { throw "ProductVersion is '$($info.ProductVersion)', not $want" }
+
+      - name: Keep the binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: desk-gate-windows-x86_64
+          path: target/release/desk-gate.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  # The Windows installer. nfpm writes the MSI itself, so it is built here on
+  # Linux, around the binary the `build` job built, with the same pinned
+  # nfpm that makes the Linux packages.
+  msi:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: desk-gate-windows-x86_64
+          path: target/windows
+
+      - name: Install nfpm
+        run: |
+          scripts/install-ci-tools.sh "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+
+      - name: Build the installer
+        run: scripts/package-msi.sh target/windows/desk-gate.exe target/windows
+
+      - name: Keep the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: desk-gate-windows-x86_64-msi
+          path: |
+            target/windows/desk-gate-windows-x86_64.msi
+            target/windows/desk-gate-windows-x86_64.msi.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  # The installer, used for real: installed, installed again over a running
+  # service, and uninstalled. This runner is a machine to throw away.
+  check-msi:
+    needs: msi
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Keep the repository's line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: desk-gate-windows-x86_64-msi
+          path: target/windows
+
+      - name: Install, reinstall and uninstall
+        shell: pwsh
+        run: scripts/check-msi.ps1 -Msi target/windows/desk-gate-windows-x86_64.msi
