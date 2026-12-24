@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- **A Windows backend, not released and never run on a real desktop.** The gate is Windows
+  Filtering Platform filters: a persistent block with a boot-time twin, and a permit that
+  Windows deletes when the daemon's process ends. The daemon runs as a service
+  (`desk-gate service install|uninstall|start|stop`, from an elevated prompt), which reports
+  running once the filters are loaded, the named pipe is listening and the first verdict is
+  written, is told of session changes by Windows, is restarted if it fails, and starts the
+  agent in each logged-in session. The named pipe stands where the socket does, and the
+  peer's identity is taken from the pipe. The config, the state file and the log are in
+  `C:\ProgramData\desk-gate`, which only SYSTEM and administrators can write.
+  `daemon` runs it in the foreground; `load`, `close` and `probe` work there too. What it
+  does not do: gate a local account's connections, cool down after a GPU reset, or keep
+  established connections for the drain time when the service stops or dies (they are cut
+  at once). There is no installer and nothing is signed. Nothing changes on Linux. `docs/windows.md`
+  says what has been run, all of it in CI.
+- **The tray app reaches the daemon's named pipe on Windows.** Compiled and tested against a
+  stand-in there; never run against a daemon.
+
 ## 0.2.0-rc.3 (2026-12-24)
 
 - **Packages for Debian and Ubuntu (`.deb`), Fedora and openSUSE (`.rpm`) and Arch
@@ -14,22 +33,6 @@
   0.1 it met 0.1's table, whose sets have other names, and the stop was reported as failed
   (nothing was let in). It now reloads the table blocked, as the daemon does, and says so.
   The same goes for no table at all.
-- **A Windows backend, not released and never run on a real desktop.** The gate is Windows
-  Filtering Platform filters: a persistent block with a boot-time twin, and a permit that
-  Windows deletes when the daemon's process ends. The daemon runs as a service
-  (`desk-gate service install|uninstall|start|stop`, from an elevated prompt), which reports
-  running once the filters are loaded, the named pipe is listening and the first verdict is
-  written, is told of session changes by Windows, is restarted if it fails, and starts the
-  agent in each logged-in session. The named pipe stands where the socket does, and the
-  peer's identity is taken from the pipe. The config, the state file and the log are in
-  `C:\ProgramData\desk-gate`, which only SYSTEM and administrators can write.
-  `daemon` runs it in the foreground; `load`, `close` and `probe` work there too. What it
-  does not do: gate a local account's connections, cool down after a GPU reset, or keep
-  established connections for the drain time when the service stops or dies (they are cut
-  at once). There is no installer and nothing is signed. Nothing changes on Linux. The
-  README's requirements table says what has been run, all of it in CI.
-- **The tray app reaches the daemon's named pipe on Windows.** Compiled and tested against a
-  stand-in there; never run against a daemon.
 - **`status` over the socket names the override in force**, with its mode and when it ends,
   also while the memory floor or the GPU cooldown comes before it. The state file and the
   reason strings are unchanged.
