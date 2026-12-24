@@ -213,9 +213,11 @@ when a tag arrives there.
 - **(Tray app) Every colour, size, corner and gap is a token** in `app/src/styles/tokens.css`.
   Components use the Tailwind utilities made from them and no raw values, and a colour pair a
   component uses is listed in `app/src/theme/pairs.ts`; tests check both.
-- **(Tray app) No private packages.** The repo is public, so Biome, TypeScript and the contrast
-  test are configured in `app/` itself, not through a shared config package or a private
-  registry.
+- **(Tray app) No private packages.** The repo is public, so everything `app/` installs comes
+  from a public registry. The Biome and TypeScript settings come from
+  `@peterramsay/biome-config` and `@peterramsay/tsconfig` on npmjs.com, and `app/biome.json`
+  and `app/tsconfig.json` hold only what is particular to this app. The contrast test is still
+  the app's own.
 
 ## Gotchas
 
