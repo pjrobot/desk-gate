@@ -1,8 +1,9 @@
 name: CI
 
-# One job: shellcheck, the bats suite, then a TruffleHog scan of the whole
-# history. The tools come from
-# scripts/install-ci-tools.sh at pinned versions, shared with the GitHub
+# One job: shellcheck and the bats suite for the bash script; rustfmt, clippy
+# and the tests for the Rust port; then a TruffleHog scan of the whole
+# history. The tools come from scripts/install-ci-tools.sh and
+# scripts/install-rust.sh at pinned versions, shared with the GitHub
 # mirror's .github/workflows/ci.yml. Forgejo ignores .github/ while this
 # directory exists, and GitHub ignores .forgejo/, so each forge runs only its own.
 on:
@@ -20,7 +21,7 @@ concurrency:
 jobs:
   check:
     runs-on: docker
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7
         with:
@@ -36,6 +37,19 @@ jobs:
 
       - name: Test
         run: mise-tasks/test
+
+      - name: Install the Rust toolchain
+        run: |
+          scripts/install-rust.sh "$RUNNER_TEMP/rust"
+          echo "$RUNNER_TEMP/rust/cargo/bin" >> "$GITHUB_PATH"
+          echo "RUSTUP_HOME=$RUNNER_TEMP/rust/rustup" >> "$GITHUB_ENV"
+          echo "CARGO_HOME=$RUNNER_TEMP/rust/cargo" >> "$GITHUB_ENV"
+
+      - name: Lint (Rust)
+        run: mise-tasks/lint-rust
+
+      - name: Test (Rust)
+        run: mise-tasks/test-rust
 
       - name: Scan the history for secrets
         run: trufflehog git file://. --results=verified,unknown --fail --no-update

@@ -1,0 +1,37 @@
+//! desk-gate: keep automated clients (a CI runner, a batch pipeline) off a
+//! machine's GPU services while someone is using the desktop.
+//!
+//! The crate is in two layers:
+//!
+//! - **The logic**, which compiles and is tested on any target: the decision
+//!   ([`decide`]), the daemon's tick around it ([`daemon`]), who may ask the
+//!   daemon for what ([`control`]), and the formats that are interfaces
+//!   ([`state`], [`protocol`], [`config`]).
+//! - **The backends** ([`platform`]): what is read from and done to the
+//!   machine, behind traits, one implementation per operating system.
+
+pub mod agent;
+pub mod clock;
+pub mod config;
+pub mod control;
+pub mod daemon;
+pub mod decide;
+pub mod duration;
+pub mod gpu;
+pub mod memory;
+pub mod migrate;
+pub mod platform;
+pub mod protocol;
+pub mod ruleset;
+pub mod session;
+pub mod state;
+
+// The program itself: the socket, the threads and the commands. Linux only
+// until another backend exists.
+#[cfg(target_os = "linux")]
+pub mod cli;
+#[cfg(target_os = "linux")]
+pub mod server;
+
+/// What `desk-gate --version` prints after the name.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

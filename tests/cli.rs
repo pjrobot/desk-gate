@@ -1,0 +1,483 @@
+//! The commands a person runs, against the real binary. These are the cases
+//! of the bash version's `test/cli.bats`.
+//!
+//! The daemon on the other end of the socket is the real decision loop and
+//! the real socket server, over fake backends: no firewall, no logind. The
+//! peer's uid is real, so the desk session is given this test's own uid.
+
+#![cfg(target_os = "linux")]
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use desk_gate::clock::SystemZone;
+use desk_gate::control::Control;
+use desk_gate::daemon::{Backends, Daemon, Settings};
+use desk_gate::decide::Limits;
+use desk_gate::platform::linux::own_uid;
+use desk_gate::platform::{Enforcer, GpuFaultProbe, MemoryProbe, Result, SessionProbe};
+use desk_gate::server;
+use desk_gate::session::DeskSession;
+
+struct Fake;
+
+impl Enforcer for Fake {
+    fn load_blocked(&mut self) -> Result<()> {
+        Ok(())
+    }
+    fn hold_open(&mut self) -> Result<()> {
+        Ok(())
+    }
+    fn close(&mut self, _: Duration) -> Result<()> {
+        Ok(())
+    }
+    fn connections(&mut self) -> Result<usize> {
+        Ok(0)
+    }
+}
+
+impl SessionProbe for Fake {
+    fn desk(&mut self) -> Result<Option<DeskSession>> {
+        Ok(Some(DeskSession {
+            id: "2".to_string(),
+            uid: own_uid(),
+            locked: false,
+            foreground: true,
+        }))
+    }
+}
+
+impl MemoryProbe for Fake {
+    fn available_mib(&mut self) -> Result<u64> {
+        Ok(32_768)
+    }
+}
+
+impl GpuFaultProbe for Fake {
+    fn last_fault(&mut self) -> Result<Option<f64>> {
+        Ok(None)
+    }
+}
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+/// A runtime directory, with or without a daemon serving it.
+struct Desk {
+    run: PathBuf,
+    stop: Arc<AtomicBool>,
+    daemon: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Desk {
+    fn without_a_daemon() -> Self {
+        let run = std::env::temp_dir().join(format!(
+            "desk-gate-cli-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&run).unwrap();
+        Self {
+            run,
+            stop: Arc::default(),
+            daemon: None,
+        }
+    }
+
+    fn with_a_daemon() -> Self {
+        let mut desk = Self::without_a_daemon();
+        let run = desk.run.clone();
+        let stop = Arc::clone(&desk.stop);
+        let listener = server::bind(&run).unwrap();
+        let (ready, is_ready) = mpsc::channel();
+        desk.daemon = Some(std::thread::spawn(move || {
+            let (wake, woken) = mpsc::channel();
+            let control = Arc::new(Control::new(run.clone(), 600, vec![]));
+            {
+                let control = Arc::clone(&control);
+                std::thread::spawn(move || {
+                    server::serve(
+                        &listener,
+                        &control,
+                        Arc::new(move || {
+                            let _ = wake.send(());
+                        }),
+                    );
+                });
+            }
+            let mut daemon = Daemon::new(
+                Backends {
+                    enforcer: Fake,
+                    session: Fake,
+                    memory: Fake,
+                    gpu: Fake,
+                },
+                Settings {
+                    limits: Limits {
+                        min_mem_mib: 8192,
+                        mem_resume_margin_mib: 2048,
+                        gpu_cooldown_seconds: 1800,
+                        idle_minutes: 10,
+                    },
+                    drain_seconds: 120,
+                    heartbeat_seconds: 0,
+                    clients: "192.0.2.10".to_string(),
+                    run,
+                },
+                control,
+                Box::new(SystemZone::new()),
+                Box::new(|_| ()),
+            );
+            while !stop.load(Ordering::Relaxed) {
+                daemon.tick(now()).unwrap();
+                let _ = ready.send(());
+                let _ = woken.recv_timeout(Duration::from_millis(100));
+            }
+        }));
+        is_ready.recv_timeout(Duration::from_secs(10)).unwrap();
+        desk
+    }
+
+    fn gate(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_desk-gate"))
+            .args(args)
+            .env("DESK_GATE_RUN", &self.run)
+            .env("DESK_GATE_CONFIG", self.run.join("no-such.toml"))
+            .output()
+            .unwrap()
+    }
+
+    fn file(&self, name: &str) -> Option<String> {
+        std::fs::read_to_string(self.run.join(name)).ok()
+    }
+}
+
+impl Drop for Desk {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(daemon) = self.daemon.take() {
+            let _ = daemon.join();
+        }
+        let _ = std::fs::remove_dir_all(&self.run);
+    }
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout)
+        .trim_end()
+        .to_string()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr)
+        .trim_end()
+        .to_string()
+}
+
+fn exists(path: &Path) -> bool {
+    path.exists()
+}
+
+#[test]
+fn version_prints_the_version() {
+    let output = Desk::without_a_daemon().gate(&["--version"]);
+    assert!(output.status.success());
+    let printed = stdout(&output);
+    let version = printed.strip_prefix("desk-gate ").expect(&printed);
+    // Three numbers, and a pre-release tag while the port is one.
+    let numbers = version.split('-').next().unwrap();
+    assert_eq!(
+        numbers
+            .split('.')
+            .filter(|n| n.parse::<u32>().is_ok())
+            .count(),
+        3,
+        "{printed}"
+    );
+}
+
+#[test]
+fn an_unknown_command_prints_usage_and_exits_2() {
+    let output = Desk::without_a_daemon().gate(&["frobnicate"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("desk-gate status"));
+    assert!(stderr(&output).contains("DURATION"));
+}
+
+#[test]
+fn status_says_when_the_watcher_is_not_running() {
+    let output = Desk::without_a_daemon().gate(&["status"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stdout(&output).contains("watcher not running; clients blocked"));
+}
+
+#[test]
+fn status_reports_the_verdict_and_it_matches_the_state_file() {
+    let desk = Desk::with_a_daemon();
+    for args in [&["status"][..], &[]] {
+        let output = desk.gate(args);
+        assert!(output.status.success(), "{}", stderr(&output));
+        let line = stdout(&output);
+        assert!(
+            line.starts_with("desk-gate: clients (192.0.2.10) blocked since "),
+            "{line}"
+        );
+        assert!(line.ends_with(" - session 2 in use"), "{line}");
+    }
+    let state = desk.file("state").unwrap();
+    let fields: Vec<&str> = state.trim_end().splitn(3, ' ').collect();
+    assert_eq!(fields[0], "blocked");
+    assert!(fields[1].parse::<u64>().unwrap() <= now());
+    assert_eq!(fields[2], "session 2 in use");
+}
+
+#[test]
+fn allow_with_a_duration_sets_an_expiring_override_and_shows_the_new_verdict() {
+    let desk = Desk::with_a_daemon();
+    let output = desk.gate(&["allow", "2hours"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let line = stdout(&output);
+    assert!(
+        line.contains(") allowed since ") && line.contains(" - override until "),
+        "{line}"
+    );
+    let file = desk.file("override").unwrap();
+    let (mode, expiry) = file.trim_end().split_once(' ').unwrap();
+    assert_eq!(mode, "allow");
+    assert!(expiry.parse::<u64>().unwrap() > now() + 7000);
+    assert!(desk.file("state").unwrap().starts_with("allowed "));
+}
+
+#[test]
+fn block_without_a_duration_lasts_until_auto() {
+    let desk = Desk::with_a_daemon();
+    let output = desk.gate(&["block"]);
+    assert!(
+        stdout(&output).ends_with(" - override"),
+        "{}",
+        stdout(&output)
+    );
+    assert_eq!(desk.file("override").unwrap(), "block 0\n");
+    assert!(
+        desk.file("state")
+            .unwrap()
+            .trim_end()
+            .ends_with(" override")
+    );
+}
+
+#[test]
+fn a_duration_that_cannot_be_read_is_refused() {
+    let desk = Desk::with_a_daemon();
+    let output = desk.gate(&["block", "not a duration"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(stderr(&output), "can't read duration 'not a duration'");
+    assert!(!exists(&desk.run.join("override")));
+}
+
+#[test]
+fn auto_drops_the_override() {
+    let desk = Desk::with_a_daemon();
+    assert!(desk.gate(&["block"]).status.success());
+    let output = desk.gate(&["auto"]);
+    assert!(output.status.success());
+    assert!(
+        stdout(&output).ends_with(" - session 2 in use"),
+        "{}",
+        stdout(&output)
+    );
+    assert!(!exists(&desk.run.join("override")));
+}
+
+#[test]
+fn an_override_without_a_daemon_says_so() {
+    let output = Desk::without_a_daemon().gate(&["allow"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("is desk-gate.service running?"));
+}
+
+/// A directory for `migrate-config` to read from and write to.
+fn scratch() -> Desk {
+    Desk::without_a_daemon()
+}
+
+fn mode(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o7777
+}
+
+fn set_mode(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[test]
+fn migrate_config_writes_toml_beside_the_old_file_with_its_mode() {
+    let desk = scratch();
+    let (from, to) = (
+        desk.run.join("desk-gate.conf"),
+        desk.run.join("desk-gate.toml"),
+    );
+    let conf = "# who\nDESK_GATE_SOURCES=\"192.0.2.10 192.0.2.11\"\nDESK_GATE_OPEN_TTL=45\n";
+    std::fs::write(&from, conf).unwrap();
+    set_mode(&from, 0o640);
+    let output = desk.gate(&[
+        "migrate-config",
+        "--from",
+        from.to_str().unwrap(),
+        "--to",
+        to.to_str().unwrap(),
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let toml = std::fs::read_to_string(&to).unwrap();
+    assert!(
+        toml.contains("sources = [\"192.0.2.10\", \"192.0.2.11\"]\nopen_ttl = 45\n"),
+        "{toml}"
+    );
+    assert_eq!(mode(&to), 0o640);
+    assert!(stderr(&output).contains("make sure the daemon's user can read it"));
+    // The old file is untouched.
+    assert_eq!(std::fs::read_to_string(&from).unwrap(), conf);
+    assert_eq!(mode(&from), 0o640);
+}
+
+#[test]
+fn migrate_config_never_widens_the_mode_and_drops_execute_bits() {
+    let desk = scratch();
+    let (from, to) = (desk.run.join("old.conf"), desk.run.join("new.toml"));
+    std::fs::write(&from, "DESK_GATE_OPEN_TTL=45\n").unwrap();
+    for (old, new) in [(0o600, 0o600), (0o755, 0o644), (0o444, 0o444)] {
+        set_mode(&from, old);
+        let _ = std::fs::remove_file(&to);
+        assert!(
+            desk.gate(&[
+                "migrate-config",
+                "--from",
+                from.to_str().unwrap(),
+                "--to",
+                to.to_str().unwrap()
+            ])
+            .status
+            .success()
+        );
+        assert_eq!(mode(&to), new, "from {old:o}");
+    }
+}
+
+#[test]
+fn migrate_config_does_not_overwrite_without_force() {
+    let desk = scratch();
+    let (from, to) = (desk.run.join("old.conf"), desk.run.join("new.toml"));
+    std::fs::write(&from, "DESK_GATE_OPEN_TTL=45\n").unwrap();
+    std::fs::write(&to, "open_ttl = 90\n").unwrap();
+    set_mode(&to, 0o666);
+    let args = [
+        "migrate-config",
+        "--from",
+        from.to_str().unwrap(),
+        "--to",
+        to.to_str().unwrap(),
+    ];
+    let output = desk.gate(&args);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("not overwritten"));
+    assert_eq!(std::fs::read_to_string(&to).unwrap(), "open_ttl = 90\n");
+
+    let forced = desk.gate(&[&args[..], &["--force"]].concat());
+    assert!(forced.status.success(), "{}", stderr(&forced));
+    assert!(
+        std::fs::read_to_string(&to)
+            .unwrap()
+            .contains("open_ttl = 45")
+    );
+    // The replacement takes the old file's mode, not the wider one it replaced.
+    assert_eq!(mode(&to), mode(&from));
+    assert!(!exists(&desk.run.join("new.toml.tmp")));
+}
+
+#[test]
+fn migrate_config_prints_to_stdout_and_reports_what_it_left_out() {
+    let desk = scratch();
+    let from = desk.run.join("old.conf");
+    std::fs::write(&from, "DESK_GATE_RUN=/tmp/x\nDESK_GATE_USERS=ci-runner\n").unwrap();
+    let output = desk.gate(&[
+        "migrate-config",
+        "--from",
+        from.to_str().unwrap(),
+        "--to",
+        "-",
+    ]);
+    assert!(output.status.success());
+    assert!(
+        stdout(&output).ends_with("users = [\"ci-runner\"]"),
+        "{}",
+        stdout(&output)
+    );
+    assert!(
+        stderr(&output).contains("line 1: DESK_GATE_RUN"),
+        "{}",
+        stderr(&output)
+    );
+    assert_eq!(std::fs::read_dir(&desk.run).unwrap().count(), 1);
+}
+
+#[test]
+fn migrate_config_refuses_shell_and_writes_nothing() {
+    let desk = scratch();
+    let (from, to) = (desk.run.join("old.conf"), desk.run.join("new.toml"));
+    // If this were run and not read, it would leave a file behind.
+    let canary = desk.run.join("ran");
+    std::fs::write(
+        &from,
+        format!(
+            "DESK_GATE_PORTS=11434\nDESK_GATE_SOURCES=\"$(touch {})\"\n",
+            canary.display()
+        ),
+    )
+    .unwrap();
+    let output = desk.gate(&[
+        "migrate-config",
+        "--from",
+        from.to_str().unwrap(),
+        "--to",
+        to.to_str().unwrap(),
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("old.conf: line 2: "),
+        "{}",
+        stderr(&output)
+    );
+    assert!(!exists(&to) && !exists(&canary));
+}
+
+#[test]
+fn migrate_config_with_a_missing_file_or_a_bad_flag_fails() {
+    let desk = scratch();
+    let missing = desk.gate(&[
+        "migrate-config",
+        "--from",
+        desk.run.join("absent").to_str().unwrap(),
+        "--to",
+        "-",
+    ]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert_eq!(
+        desk.gate(&["migrate-config", "--frm", "x"]).status.code(),
+        Some(2)
+    );
+    assert_eq!(
+        desk.gate(&["migrate-config", "--to"]).status.code(),
+        Some(2)
+    );
+}

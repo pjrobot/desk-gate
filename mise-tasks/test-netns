@@ -1,0 +1,7 @@
+#!/bin/sh
+#MISE description="Run the Rust daemon against real nftables in an unprivileged namespace"
+# Not part of `check`: see test/netns/run for what it needs.
+set -eu
+cd "$(dirname "$0")/.."
+cargo build --locked
+test/netns/run target/debug/desk-gate

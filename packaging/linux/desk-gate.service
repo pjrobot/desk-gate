@@ -1,0 +1,61 @@
+# The Rust daemon's unit. Not installed by anything yet: the released
+# desk-gate is still the bash script, whose unit is systemd/desk-gate.service.
+[Unit]
+Description=desk-gate (keep automated clients off GPU services while the desktop is in use)
+Documentation=https://github.com/pjrobot/desk-gate
+After=network-pre.target systemd-logind.service dbus.service
+# Never give up restarting: a gate that stays down leaves the clients blocked,
+# which is safe but stops their work for good.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# Its own system user (sysusers.d/desk-gate.conf), never the desktop's and
+# never root: the daemon refuses to run as root. It reads the sessions from
+# logind over the system bus, so it needs nothing of any user's session.
+User=desk-gate
+Group=desk-gate
+# To read the kernel log through journalctl, for the GPU-reset cooldown.
+SupplementaryGroups=systemd-journal
+# The one privilege: for nft, and for destroying sockets over netlink.
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+
+# /run/desk-gate: the socket, the state file, the override and the last GPU
+# fault. Kept across a restart so an override survives one; a reboot clears it.
+RuntimeDirectory=desk-gate
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+
+# The daemon loads the table, with the clients blocked, before it does
+# anything else.
+ExecStart=/usr/local/bin/desk-gate daemon
+# Also after a crash or SIGKILL, when the daemon's own shutdown never ran.
+# Without it the gate still shuts by itself when the allow expires.
+ExecStopPost=/usr/local/bin/desk-gate close
+Restart=always
+RestartSec=5
+
+# It must stay in the host's network namespace, so no PrivateNetwork.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target
