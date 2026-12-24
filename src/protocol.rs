@@ -80,6 +80,21 @@ pub struct Status {
     /// Set while a GPU-fault cooldown is the reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gpu_fault: Option<GpuFault>,
+    /// What the desk says by itself, whatever the verdict is: under an
+    /// override or a safety block the reason above does not say whether
+    /// anyone is there. Absent when the daemon has stopped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desk: Option<DeskStatus>,
+}
+
+/// The desk without overrides, the memory floor or the GPU cooldown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeskStatus {
+    /// Whether the desk alone would let the clients in.
+    pub free: bool,
+    /// The reason it would give, in the state file's words: `session locked`,
+    /// `idle for 10+ min`, `session 2 in use` and the rest.
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

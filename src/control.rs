@@ -353,6 +353,7 @@ pub(crate) mod tests {
             reason: reason.to_string(),
             clients: "192.0.2.10".to_string(),
             gpu_fault: None,
+            desk: None,
         }
     }
 
