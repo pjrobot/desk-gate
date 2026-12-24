@@ -352,16 +352,20 @@ echo 'Hint: You are currently not seeing messages from other users and the syste
         let dir = RunDir::new();
         let starts = dir.0.join("starts");
         let stay = dir.0.join("stay");
-        // The follower exits at once until the test says to stay up.
+        let up = dir.0.join("up");
+        // The follower exits at once until the test says to stay up, and
+        // says so when it does.
         let program = stand_in(
             &dir,
             &format!(
                 "[ $follow = 1 ] || exit 0
 echo started >>'{}'
 [ -e '{}' ] || exit 1
+echo up >'{}'
 exec $sleep 60",
                 starts.display(),
                 stay.display(),
+                up.display(),
             ),
         );
         let started = || {
@@ -381,6 +385,16 @@ exec $sleep 60",
         // Once it stays up, the outage is over.
         std::fs::write(&stay, "").unwrap();
         assert_eq!(eventually(&mut log, &Ok(None)), Ok(None));
+        // A follower counts as alive from the moment it is spawned, which is
+        // before it has written its line or looked for `stay`: that look may
+        // have seen one that is about to die. Keep looking until one says it
+        // is up, or the count below can still move under the test.
+        let waiting = Instant::now();
+        while !up.exists() && waiting.elapsed() < Duration::from_secs(10) {
+            let _ = log.last_fault();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(up.exists(), "no follower stayed up");
         let before = started();
         assert_eq!(log.last_fault(), Ok(None));
         assert_eq!(started(), before);
