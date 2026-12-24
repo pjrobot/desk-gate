@@ -11,6 +11,12 @@
   </picture>
 </h1>
 
+<p align="center">
+  <a href="https://github.com/pjrobot/desk-gate/actions/workflows/ci.yml"><img src="https://github.com/pjrobot/desk-gate/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="https://github.com/pjrobot/desk-gate/releases"><img src="https://img.shields.io/github/v/release/pjrobot/desk-gate?include_prereleases&sort=semver" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/pjrobot/desk-gate" alt="MIT licence"></a>
+</p>
+
 Keep automated clients off your desktop's GPU while you are using it.
 
 You have one good GPU, and it is in the machine you sit at. A CI runner, a batch pipeline
@@ -184,6 +190,10 @@ mise run test-netns   # the daemon against real nftables and TCP, in an unprivil
 
 The tests need no root and change nothing on the machine. [`CLAUDE.md`](CLAUDE.md) has the
 layout, the invariants and how a release is made.
+
+[Contributing](CONTRIBUTING.md) says how to report a bug or a system nobody has tried, and
+what a change needs. A security problem goes through the [security policy](SECURITY.md),
+not an issue.
 
 ## Licence
 

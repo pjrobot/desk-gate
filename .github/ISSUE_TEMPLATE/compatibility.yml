@@ -1,0 +1,47 @@
+name: Compatibility report
+description: Say whether desk-gate worked on a desktop, distribution or compositor
+title: "Compatibility: <desktop> on <distribution>"
+labels: [compatibility]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A report that it works is as useful as one that it does not: it is how a system
+        gets listed in docs/compatibility.md.
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Distribution and version, desktop and compositor, session type (Wayland or X11), architecture.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `desk-gate --version` prints, and how you installed it.
+    validations:
+      required: true
+  - type: textarea
+    id: probe
+    attributes:
+      label: Probe
+      description: What `desk-gate probe 5` prints, run in the graphical session. Move the mouse during the last few seconds.
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What you saw work
+      options:
+        - label: Locking the screen let the clients in
+        - label: Unlocking kept them out again
+        - label: Being idle for `idle_minutes` let them in
+        - label: The first input after idling kept them out again
+        - label: A gated client was refused while the desk was in use
+        - label: A gated client got through while the gate was open
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything that did not work
