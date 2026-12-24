@@ -129,7 +129,9 @@ jobs:
 
   # Windows. The forge's runners are Linux only, so this job exists on the
   # mirror alone. The runner has administrator rights, which the firewall
-  # tests need: they add and remove real filters.
+  # tests need: they add and remove real filters. It is also a machine to
+  # throw away, which the service tests need: they register the real service,
+  # start it, kill it and remove it again.
   windows:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -153,14 +155,22 @@ jobs:
       # connection fails, how long a dead daemon's filters last), and a test
       # that could not run prints SKIPPED. DESK_GATE_TEST_WFP makes the
       # firewall tests fail, not skip, if the runner is ever not elevated.
+      # DESK_GATE_TEST_SERVICE lets the service tests run at all: they change
+      # the machine, so nowhere else are they on. DESK_GATE_TEST_CTRL_BREAK
+      # makes not being able to send the foreground daemon a Ctrl-Break a
+      # failure too, and DESK_GATE_TEST_SESSION_CHANGE does the same for
+      # disconnecting the runner's own session and connecting it again.
       - name: Test
         env:
           DESK_GATE_TEST_WFP: required
+          DESK_GATE_TEST_SERVICE: required
+          DESK_GATE_TEST_CTRL_BREAK: required
+          DESK_GATE_TEST_SESSION_CHANGE: required
         run: cargo test --locked -- --nocapture
 
   # The tray app's shell on Windows, for its end of the named pipe. The window
   # is only built here, as the shell embeds it: its own tests run in `app`.
-  # The runner's Node is used as it comes; the pin is checked in `app`.
+  # Node is the pinned one, as in `app`.
   windows-app:
     needs: windows
     runs-on: windows-latest
@@ -179,6 +189,14 @@ jobs:
         run: |
           rustup toolchain install
           cargo --version
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: app/.node-version
+
+      - name: Check that Node is the pinned one
+        shell: bash
+        run: test "$(node --version)" = "v$(cat .node-version)"
 
       - name: Enable the pinned pnpm
         run: corepack enable
