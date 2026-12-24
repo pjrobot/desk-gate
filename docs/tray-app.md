@@ -70,6 +70,9 @@ Started a second time, it shows the window of the copy already running.
 - **On Linux the app is its own StatusNotifierItem** (the `ksni` crate, over D-Bus), because
   the library Tauri's tray goes through there has no tooltip and reports no clicks. Windows
   and macOS use Tauri's tray; that half has been compiled and never run.
+- **On Windows the app asks over the daemon's named pipe.** That end is tested in CI against
+  a stand-in for the daemon. There is no daemon to run on Windows yet, so the app has never
+  been started there.
 - **The app asks; it is not told.** The protocol has no way to subscribe to changes, so the
   app asks for the status every 2 seconds while the window is open and every 10 while it is
   not.
