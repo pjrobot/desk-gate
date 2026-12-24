@@ -1,33 +1,65 @@
-//! The `desk-gate` program on Linux: the commands a person runs, the daemon
-//! and the agent.
+//! The `desk-gate` program: the commands a person runs, the daemon and the
+//! agent.
+//!
+//! The commands, their help and the ones that only talk to the daemon are
+//! the same everywhere. What starts the backends is Linux's here, and
+//! Windows's in `cli/windows.rs`, which so far has the agent and `probe`.
+
+#[cfg(windows)]
+mod windows;
 
 use std::fmt::Write as _;
+#[cfg(not(windows))]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::PathBuf;
 use std::process::ExitCode;
+#[cfg(not(windows))]
 use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 use crate::agent::{self, Ended};
-use crate::clock::{self, LocalTime, SystemZone};
-use crate::config::{self, Config};
-use crate::control::{self, Control};
+#[cfg(not(windows))]
+use crate::clock;
+#[cfg(not(windows))]
+use crate::clock::LocalTime;
+use crate::clock::SystemZone;
+#[cfg(not(windows))]
+use crate::config;
+#[cfg(not(windows))]
+use crate::config::Config;
+use crate::control;
+#[cfg(not(windows))]
+use crate::control::Control;
+#[cfg(not(windows))]
 use crate::daemon::{Backends, Daemon, Settings};
 use crate::decide::{Mode, Verdict};
 use crate::duration;
 use crate::gpu;
+#[cfg(not(windows))]
 use crate::migrate;
+#[cfg(not(windows))]
+use crate::platform::IdleSource;
+#[cfg(not(windows))]
 use crate::platform::linux::journal::KernelLog;
+#[cfg(not(windows))]
 use crate::platform::linux::logind::{self, Logind};
+#[cfg(not(windows))]
 use crate::platform::linux::nft::NftEnforcer;
+#[cfg(not(windows))]
 use crate::platform::linux::{ProcMeminfo, idle, notify, own_uid};
+#[cfg(not(windows))]
 use crate::platform::{Enforcer, GpuFaultProbe, MemoryProbe, close_or_reload};
 use crate::protocol::{Request, Response};
+#[cfg(not(windows))]
 use crate::ruleset::Gate;
 use crate::server::{self, Client};
+#[cfg(not(windows))]
 use crate::session;
 use crate::state::{NOT_RUNNING, State};
+
+#[cfg(windows)]
+use self::windows::{close, daemon, load, migrate_config, open_idle, probe};
 
 /// One command: its name, its arguments, one line for the list, and the rest
 /// of what `desk-gate help NAME` prints.
@@ -262,12 +294,19 @@ fn find(name: &str) -> Option<&'static CommandHelp> {
 /// The runtime directory. `DESK_GATE_RUN` is for tests only: the systemd
 /// unit creates the real one.
 fn run_dir() -> PathBuf {
-    std::env::var_os("DESK_GATE_RUN").map_or_else(|| PathBuf::from("/run/desk-gate"), PathBuf::from)
+    #[cfg(not(windows))]
+    let default = || PathBuf::from("/run/desk-gate");
+    #[cfg(windows)]
+    let default = crate::platform::windows::default_run_dir;
+    std::env::var_os("DESK_GATE_RUN").map_or_else(default, PathBuf::from)
 }
 
 fn config_path() -> PathBuf {
-    std::env::var_os("DESK_GATE_CONFIG")
-        .map_or_else(|| PathBuf::from(config::DEFAULT_PATH), PathBuf::from)
+    #[cfg(not(windows))]
+    let default = || PathBuf::from(config::DEFAULT_PATH);
+    #[cfg(windows)]
+    let default = || crate::platform::windows::data_dir().join("desk-gate.toml");
+    std::env::var_os("DESK_GATE_CONFIG").map_or_else(default, PathBuf::from)
 }
 
 fn fail(message: impl std::fmt::Display) -> ExitCode {
@@ -335,16 +374,11 @@ pub fn main(args: &[String]) -> ExitCode {
             }
             "load" => {
                 at_most(0)?;
-                enforce(|enforcer| enforcer.load_blocked())
+                load()
             }
             "close" => {
                 at_most(0)?;
-                enforce(|enforcer| {
-                    // What is left of a drain is not known here; give the
-                    // full time.
-                    let drain = enforcer_drain();
-                    close_or_reload(enforcer, drain, &|line| eprintln!("desk-gate: {line}"))
-                })
+                close()
             }
             "probe" => {
                 at_most(1)?;
@@ -468,10 +502,16 @@ fn print_status(response: Response) -> ExitCode {
 fn unreachable(run: &std::path::Path, error: &std::io::Error) -> String {
     let socket = server::socket_path(run);
     match error.kind() {
+        #[cfg(not(windows))]
         std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused => format!(
             "the daemon is not running (nothing answers at {}).\n\
              Start it:    sudo systemctl start desk-gate\n\
              If it fails: journalctl -u desk-gate -e",
+            socket.display()
+        ),
+        #[cfg(windows)]
+        std::io::ErrorKind::NotFound => format!(
+            "the daemon is not running (nothing answers at {}).",
             socket.display()
         ),
         _ => format!("can't reach the daemon at {}: {error}", socket.display()),
@@ -515,7 +555,11 @@ fn status(json: bool) -> ExitCode {
 }
 
 fn unanswered(error: &std::io::Error) -> String {
-    format!("the daemon did not answer ({error}); see journalctl -u desk-gate -e")
+    #[cfg(not(windows))]
+    let look = "; see journalctl -u desk-gate -e";
+    #[cfg(windows)]
+    let look = "";
+    format!("the daemon did not answer ({error}){look}")
 }
 
 fn set_override(command: &CommandHelp, mode: Mode, duration: Option<&String>) -> ExitCode {
@@ -548,6 +592,7 @@ fn steer(request: &Request) -> ExitCode {
     }
 }
 
+#[cfg(not(windows))]
 /// The configuration, the gate it describes, and the users it names that
 /// don't exist.
 fn gate() -> Result<(Config, Gate, Vec<String>), config::ConfigError> {
@@ -570,10 +615,12 @@ fn gate() -> Result<(Config, Gate, Vec<String>), config::ConfigError> {
     Ok((config, gate, missing))
 }
 
+#[cfg(not(windows))]
 fn enforcer_drain() -> Duration {
     Duration::from_secs(Config::load(&config_path()).map_or(0, |config| config.drain_seconds))
 }
 
+#[cfg(not(windows))]
 /// What an `nft` failure most likely means for whoever ran the command.
 fn firewall_hint(error: &crate::platform::BackendError) -> String {
     if error.0.contains("Operation not permitted") {
@@ -583,6 +630,27 @@ fn firewall_hint(error: &crate::platform::BackendError) -> String {
     }
 }
 
+#[cfg(not(windows))]
+fn load() -> ExitCode {
+    enforce(|enforcer| enforcer.load_blocked())
+}
+
+#[cfg(not(windows))]
+fn close() -> ExitCode {
+    enforce(|enforcer| {
+        // What is left of a drain is not known here; give the full time.
+        let drain = enforcer_drain();
+        close_or_reload(enforcer, drain, &|line| eprintln!("desk-gate: {line}"))
+    })
+}
+
+/// The idle source for this session, whichever the desktop offers.
+#[cfg(not(windows))]
+fn open_idle(threshold: Duration) -> crate::platform::Result<Box<dyn IdleSource>> {
+    idle::open(threshold)
+}
+
+#[cfg(not(windows))]
 /// `load` and `close`: one enforcement step, for the unit's `ExecStopPost`
 /// and for a person putting things right by hand.
 fn enforce(step: impl FnOnce(&mut NftEnforcer) -> crate::platform::Result<()>) -> ExitCode {
@@ -596,9 +664,11 @@ fn enforce(step: impl FnOnce(&mut NftEnforcer) -> crate::platform::Result<()>) -
     }
 }
 
+#[cfg(not(windows))]
 /// Where the bash version kept its settings.
 const OLD_CONFIG: &str = "/etc/desk-gate/desk-gate.conf";
 
+#[cfg(not(windows))]
 /// `migrate-config`: reads the old shell-syntax file as text (it is never
 /// run), and writes the same settings as TOML. The old file is left alone,
 /// an existing new file is not replaced without `--force`, and the new file
@@ -672,6 +742,7 @@ fn migrate_config(command: &CommandHelp, args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+#[cfg(not(windows))]
 fn write_config(to: &std::path::Path, text: &str, mode: u32, force: bool) -> std::io::Result<()> {
     use std::io::Write as _;
     let permissions = std::fs::Permissions::from_mode(mode);
@@ -699,6 +770,7 @@ pub enum Wake {
     Stop,
 }
 
+#[cfg(not(windows))]
 /// The daemon must not be root: it needs one capability, and the unit gives
 /// it exactly that.
 fn refuse_root(uid: u32) -> Result<(), &'static str> {
@@ -741,10 +813,12 @@ pub fn run_loop<E>(
     }
 }
 
+#[cfg(not(windows))]
 fn say(line: &str) {
     println!("{line}");
 }
 
+#[cfg(not(windows))]
 fn daemon() -> ExitCode {
     // Root would work, and is exactly what this design is for avoiding: the
     // daemon needs CAP_NET_ADMIN and nothing else.
@@ -919,7 +993,7 @@ fn run_agent() -> ExitCode {
                 continue;
             }
         };
-        let mut source = match idle::open(threshold) {
+        let mut source = match open_idle(threshold) {
             Ok(source) => source,
             // Without a source there is nothing to report; the daemon then
             // counts an unlocked session as in use. The unit starts us again.
@@ -942,6 +1016,7 @@ fn run_agent() -> ExitCode {
     }
 }
 
+#[cfg(not(windows))]
 /// Shows what the backends read on this machine, changing nothing: for
 /// checking a new desktop or distribution before trusting the gate on it.
 fn probe(command: &CommandHelp, idle_seconds: Option<&String>) -> ExitCode {
@@ -1034,9 +1109,11 @@ fn probe(command: &CommandHelp, idle_seconds: Option<&String>) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Instant;
 
+    #[cfg(not(windows))]
     // cli.bats: "watch refuses to run as root".
     #[test]
     fn the_daemon_refuses_to_run_as_root() {
