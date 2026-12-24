@@ -717,6 +717,7 @@ dependencies = [
  "toml",
  "wayland-client",
  "wayland-protocols",
+ "windows-sys 0.101.0",
  "x11rb",
  "zbus 6.8.0",
 ]

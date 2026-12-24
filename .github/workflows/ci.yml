@@ -2,7 +2,8 @@ name: CI
 
 # The GitHub mirror's copy of .forgejo/workflows/ci.yml, so pull requests and
 # pushes on the public mirror are checked too. Forgejo is the source; keep the
-# two jobs doing the same thing.
+# two jobs they share (`check`, `app`) doing the same thing. `windows` and
+# `windows-app` are here only: Forgejo's runners are Linux.
 on:
   push:
     branches: [main]
@@ -125,3 +126,34 @@ jobs:
 
       - name: Audit the dependencies (app shell)
         run: mise-tasks/deny-app
+
+  # Windows. The forge's runners are Linux only, so this job exists on the
+  # mirror alone. The runner has administrator rights, which the firewall
+  # tests need: they add and remove real filters.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Keep the repository's line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup toolchain install
+          cargo --version
+
+      - name: Lint
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+
+      # --nocapture: the firewall tests print what they found (how a refused
+      # connection fails, how long a dead daemon's filters last), and a test
+      # that could not run prints SKIPPED. DESK_GATE_TEST_WFP makes the
+      # firewall tests fail, not skip, if the runner is ever not elevated.
+      - name: Test
+        env:
+          DESK_GATE_TEST_WFP: required
+        run: cargo test --locked -- --nocapture

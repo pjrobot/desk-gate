@@ -303,6 +303,7 @@ pub(crate) mod tests {
     /// started a child at that moment would pass the open file on to it, and
     /// running the script would fail with "Text file busy" until that child
     /// let go.
+    #[cfg(target_os = "linux")]
     pub(crate) fn write_script(path: &std::path::Path, text: &str) {
         use std::io::Write as _;
         let mut writer = std::process::Command::new("/bin/sh")

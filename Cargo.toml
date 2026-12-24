@@ -37,6 +37,31 @@ wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
 x11rb = { version = "0.14.0", features = ["screensaver"] }
 zbus = { version = "6.8.0", default-features = false, features = ["default-rt"] }
 
+# Everything that touches Windows itself: declarations of the Win32 API, and
+# nothing that is built or linked from C.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_WindowsFilteringPlatform",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Rpc",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+] }
+
+# The firewall tests connect from a chosen source address, which the standard
+# library has no way to ask for.
+[target.'cfg(windows)'.dev-dependencies]
+socket2 = "0.6.7"
+
 [lints.rust]
 unsafe_code = "deny"
 
