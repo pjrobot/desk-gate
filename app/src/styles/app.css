@@ -1,0 +1,86 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+/* Tailwind's own palette, corners and type scale are switched off: only the tokens exist. */
+@theme {
+  --color-*: initial;
+  --radius-*: initial;
+  --text-*: initial;
+  --font-*: initial;
+  --leading-*: initial;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-control-border: var(--control-border);
+  --color-focus: var(--focus);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-allowed: var(--allowed);
+  --color-allowed-tint: var(--allowed-tint);
+  --color-blocked: var(--blocked);
+  --color-blocked-tint: var(--blocked-tint);
+  --color-safety: var(--safety);
+  --color-safety-tint: var(--safety-tint);
+  --color-unknown: var(--unknown);
+  --color-unknown-tint: var(--unknown-tint);
+  --color-icon-outline: var(--icon-outline);
+  --color-icon-stone: var(--icon-stone);
+  --color-icon-allowed: var(--icon-allowed);
+  --color-icon-blocked: var(--icon-blocked);
+  --color-icon-safety: var(--icon-safety);
+  --color-icon-unknown: var(--icon-unknown);
+  --color-icon-paper: var(--icon-paper);
+
+  --spacing: var(--space-unit);
+  --radius-control: var(--corner-control);
+  --radius-card: var(--corner-card);
+  --text-xs: var(--type-xs);
+  --text-xs--line-height: var(--leading-normal);
+  --text-sm: var(--type-sm);
+  --text-sm--line-height: var(--leading-normal);
+  --text-base: var(--type-base);
+  --text-base--line-height: var(--leading-normal);
+  --text-lg: var(--type-lg);
+  --text-lg--line-height: var(--leading-tight);
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-code);
+}
+
+@layer base {
+  html {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-ui);
+    font-size: 100%;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100vh;
+    font-size: var(--type-base);
+    line-height: var(--leading-normal);
+  }
+
+  /* One focus ring for everything that takes focus, drawn outside the control. */
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

@@ -1,0 +1,18 @@
+[
+  { "verdict": "blocked", "reason": "unable to read available memory", "tray": "safety" },
+  { "verdict": "blocked", "reason": "available memory below 8192 MiB", "tray": "safety" },
+  { "verdict": "blocked", "reason": "GPU reset cooldown", "tray": "safety" },
+  { "verdict": "allowed", "reason": "override", "tray": "override_allow" },
+  { "verdict": "blocked", "reason": "override", "tray": "override_block" },
+  { "verdict": "allowed", "reason": "override until 19:30", "tray": "override_allow" },
+  { "verdict": "blocked", "reason": "override until 19:30", "tray": "override_block" },
+  { "verdict": "blocked", "reason": "unable to read session state", "tray": "blocked" },
+  { "verdict": "allowed", "reason": "no graphical session", "tray": "allowed" },
+  { "verdict": "allowed", "reason": "session locked", "tray": "allowed" },
+  { "verdict": "allowed", "reason": "session 3 not in the foreground", "tray": "allowed" },
+  { "verdict": "allowed", "reason": "idle for 10+ min", "tray": "allowed" },
+  { "verdict": "blocked", "reason": "session 3 in use", "tray": "blocked" },
+  { "verdict": "blocked", "reason": "watcher stopped", "tray": "blocked" },
+  { "verdict": "blocked", "reason": "a reason from a newer daemon", "tray": "blocked" },
+  { "verdict": "allowed", "reason": "a reason from a newer daemon", "tray": "allowed" }
+]

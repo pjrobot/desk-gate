@@ -8,7 +8,16 @@
     "The dependencies are the tool pins in scripts/install-ci-tools.sh",
     "(shellcheck, trufflehog, cargo-deny) and scripts/install-rust.sh",
     "(rustup), the Rust toolchain in rust-toolchain.toml, the crates in",
-    "Cargo.toml and the actions in the CI and release workflows."
+    "Cargo.toml and the actions in the CI and release workflows. The tray app",
+    "adds app/package.json, app/src-tauri/Cargo.toml, app/.node-version and the",
+    "Node image its CI job runs in."
+  ],
+  "packageRules": [
+    {
+      "description": "The app's CI job checks that its image's Node is the one in app/.node-version, so the two move in one PR.",
+      "matchDepNames": ["node"],
+      "groupName": "Node"
+    }
   ],
   "customManagers": [
     {

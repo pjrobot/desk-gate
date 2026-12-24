@@ -1,0 +1,9 @@
+#!/bin/sh
+#MISE description="rustfmt and clippy (warnings are errors) on the tray app's shell"
+# Needs the webview's development packages (scripts/install-webview-deps.sh
+# lists them) and the built window, which test-app leaves in app/dist.
+set -eu
+cd "$(dirname "$0")/../app/src-tauri"
+[ -f ../dist/index.html ] || { echo "app/dist is missing: run mise-tasks/test-app first" >&2; exit 1; }
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings

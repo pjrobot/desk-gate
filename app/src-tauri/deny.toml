@@ -1,0 +1,59 @@
+# What cargo-deny holds the tray app's dependencies to; `mise run deny-app`
+# and CI run it. https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+# What is built today. Windows and macOS are added here when the app is built
+# for them; the crates only they pull in are not checked until then.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+]
+all-features = true
+
+[advisories]
+# Every RustSec advisory against a crate in Cargo.lock fails the check, and so
+# does a yanked version. An exception goes here with its reason.
+yanked = "deny"
+ignore = []
+
+[licenses]
+# The app is MIT, so everything linked into it must allow that. The first
+# three are the daemon's list; the rest are what the webview shell's tree
+# needs beyond it, each named with the crates that need it. All are
+# permissive except MPL-2.0, which is copyleft file by file: it asks that
+# changes to those crates' own files be published, and nothing of the app.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Unicode-3.0",
+    # brotli and its allocator (alloc-no-stdlib, alloc-stdlib): asset compression.
+    "BSD-3-Clause",
+    # foldhash, zlib-rs.
+    "Zlib",
+    # libloading.
+    "ISC",
+    # ksni, the Linux tray.
+    "Unlicense",
+    # target-lexicon, a build-time dependency of the GTK bindings.
+    "Apache-2.0 WITH LLVM-exception",
+    # cssparser, cssparser-macros, selectors, dtoa-short (Servo's CSS parser,
+    # which Tauri uses to read HTML at build time and run time) and option-ext.
+    "MPL-2.0",
+]
+confidence-threshold = 0.93
+
+[bans]
+# Two versions of one crate is untidy, not unsafe.
+multiple-versions = "warn"
+wildcards = "deny"
+# The daemon's crate is a path dependency, which has no version to pin.
+allow-wildcard-paths = true
+# Unlike the daemon, the app links C libraries by design (GTK, WebKitGTK), so
+# it carries no ban on the crates that bind them.
+
+[sources]
+# crates.io only: no git dependencies, no other registries.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
