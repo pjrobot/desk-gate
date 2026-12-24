@@ -60,6 +60,21 @@ jobs:
       - name: Install and remove the packages
         run: scripts/check-packages.sh
 
+      # What a release would publish from this commit, to try before one is
+      # made. Here only, like the step above. Kept two weeks.
+      - name: Keep the tarballs and packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: desk-gate-linux
+          path: |
+            target/dist/desk-gate-linux-*.tar.gz
+            target/dist/desk-gate-linux-*.deb
+            target/dist/desk-gate-linux-*.rpm
+            target/dist/desk-gate-linux-*.pkg.tar.zst
+            target/dist/desk-gate-linux-*.sha256
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Scan the history for secrets
         run: trufflehog git file://. --results=verified,unknown --fail --no-update
 
