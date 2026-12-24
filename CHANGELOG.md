@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0-rc.1 (2026-12-24)
+
+A release candidate for 0.2.0, to be tried before it replaces 0.1 as the latest release.
 
 desk-gate is rewritten in Rust: one static binary that is a privileged daemon, an agent in
 your session, and the CLI. The bash script is retired. It does the same job, the state file
