@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **An application that inhibits idle over D-Bus or through logind keeps the desk in use.**
+  The agent relied on the compositor to hold back its idle report, and KWin does that only
+  for Wayland's own inhibitors: with one taken through `org.freedesktop.ScreenSaver` or
+  `systemd-inhibit --what=idle`, the gate opened after the idle time. The agent now also
+  asks Plasma and logind, and counts the idle time again from when the inhibitor is
+  released. On a desktop other than Plasma, only logind's are added.
 - **An agent left running across an upgrade is replaced.** An upgrade restarts the daemon
   and cannot reach into each person's session, so the agent there went on running the old
   program until the next login. The daemon now tells an agent its version, and an agent

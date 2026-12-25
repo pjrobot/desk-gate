@@ -17,7 +17,9 @@ Start with `desk-gate status`, `journalctl -u desk-gate -e` and, for idle,
   `systemctl --user status desk-gate-agent`. Its journal says which idle source it found,
   or that it found none. `desk-gate probe 5`, run in that session, shows the idle source's
   reports for fifteen seconds. An application that inhibits idle (a playing video, a call)
-  keeps the desk in use, on purpose.
+  keeps the desk in use, on purpose, and the idle time starts again when it stops.
+  `systemd-inhibit --list` shows logind's inhibitors (look for `idle` with mode `block`);
+  Plasma's battery and brightness widget names the applications it knows of.
 - **The agent's journal warns that the daemon is another version.** An agent ends by itself
   when an upgrade leaves it behind, and its unit starts the installed program. The warning
   is for when that would not help: the daemon has not been restarted since the upgrade

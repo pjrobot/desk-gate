@@ -2,7 +2,8 @@
 //!
 //! The notification is made with `get_idle_notification`, the request that
 //! respects idle inhibitors: a film or a video call that inhibits idling
-//! keeps the desk "in use", as it keeps the screen on.
+//! keeps the desk "in use", as it keeps the screen on. The compositor counts
+//! only Wayland's own inhibitors here; [`super::inhibit`] sees to the others.
 
 use std::time::{Duration, Instant};
 
