@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **A Windows backend, not released and never run on a real desktop.** The gate is Windows
+- **A Windows backend, a preview never run on a real desktop.** The gate is Windows
   Filtering Platform filters: a persistent block with a boot-time twin, and a permit that
   Windows deletes when the daemon's process ends. The daemon runs as a service
   (`desk-gate service install|uninstall|start|stop`, from an elevated prompt), which reports
@@ -18,11 +18,13 @@
   says what has been run, all of it in CI.
 - **The tray app reaches the daemon's named pipe on Windows.** Compiled and tested against a
   stand-in there; never run against a daemon.
-- **A Windows installer (`.msi`), not released and not signed.** It puts the program in
+- **A Windows installer (`.msi`), not signed.** It puts the program in
   Program Files and on `PATH`, and registers the service through `desk-gate service
   install`. A first install starts nothing; installing over a running service restarts it;
   an uninstall removes the service and desk-gate's firewall filters and leaves the config.
   CI installs, reinstalls and uninstalls it on a Windows runner.
+- **Releases carry the Windows installer and program**, `desk-gate-windows-x86_64.msi` and
+  `.exe`, with checksums and build attestations like the Linux files. They are not signed.
 - **`desk-gate.exe` carries its product name and version**, as Explorer's Properties shows
   them.
 
