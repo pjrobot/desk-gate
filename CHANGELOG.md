@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-rc.5 (2026-12-25)
 
 - **An application that inhibits idle over D-Bus or through logind keeps the desk in use.**
   The agent relied on the compositor to hold back its idle report, and KWin does that only
