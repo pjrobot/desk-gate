@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-rc.4 (2026-12-25)
 
 - **A Windows backend, a preview never run on a real desktop.** The gate is Windows
   Filtering Platform filters: a persistent block with a boot-time twin, and a permit that

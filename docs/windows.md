@@ -5,7 +5,7 @@ about it comes from a CI machine.
 
 ## Installing it
 
-From the release after 0.2.0-rc.3, each [release](https://github.com/pjrobot/desk-gate/releases)
+From 0.2.0-rc.4, each [release](https://github.com/pjrobot/desk-gate/releases)
 has an installer, `desk-gate-windows-x86_64.msi`, and the bare program,
 `desk-gate-windows-x86_64.exe`, each with a `.sha256` beside it. Before a release the
 installer is installed, reinstalled and uninstalled on a Windows runner; it has not been
