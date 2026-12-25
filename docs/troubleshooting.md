@@ -18,6 +18,11 @@ Start with `desk-gate status`, `journalctl -u desk-gate -e` and, for idle,
   or that it found none. `desk-gate probe 5`, run in that session, shows the idle source's
   reports for fifteen seconds. An application that inhibits idle (a playing video, a call)
   keeps the desk in use, on purpose.
+- **The agent's journal warns that the daemon is another version.** An agent ends by itself
+  when an upgrade leaves it behind, and its unit starts the installed program. The warning
+  is for when that would not help: the daemon has not been restarted since the upgrade
+  (`sudo systemctl restart desk-gate`), or there are two installs, a package's in `/usr`
+  and a tarball's in `/usr/local`. Remove one.
 - **The gate stays shut while you are away.** `status` gives the reason. A memory floor, a
   GPU-reset cooldown or a `block` override all hold it shut whatever the desk is doing;
   `unable to read session state` means logind could not be asked, and the journal says why.

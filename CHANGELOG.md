@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **An agent left running across an upgrade is replaced.** An upgrade restarts the daemon
+  and cannot reach into each person's session, so the agent there went on running the old
+  program until the next login. The daemon now tells an agent its version, and an agent
+  that finds its own program replaced, or reconnects to a daemon of another version, ends;
+  its unit (or, on Windows, the service) starts the installed program in its place. An
+  agent from 0.2.0-rc.4 or earlier does not know to do this: after upgrading from one,
+  run `systemctl --user restart desk-gate-agent` or log in again.
+
 ## 0.2.0-rc.4 (2026-12-25)
 
 - **A Windows backend, a preview never run on a real desktop.** The gate is Windows

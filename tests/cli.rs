@@ -807,3 +807,68 @@ fn probe_reads_this_machine() {
     assert!(said.contains("\nruntime directory: "), "{said}");
     assert_eq!(std::fs::read_dir(&desk.run).unwrap().count(), 0);
 }
+
+/// An upgrade replaces the program and restarts the daemon, and the agent in
+/// a session is still the old program. It ends when it meets the new daemon,
+/// so that its unit starts the installed one.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_agent_whose_program_was_replaced_ends_when_the_daemon_is_another_version() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixListener;
+    use std::process::Stdio;
+
+    let desk = Desk::without_a_daemon();
+    let program = desk.run.join("desk-gate");
+    std::fs::copy(env!("CARGO_BIN_EXE_desk-gate"), &program).unwrap();
+    let agent = Command::new(&program)
+        .arg("agent")
+        .env("DESK_GATE_RUN", &desk.run)
+        .env("DESK_GATE_CONFIG", desk.run.join("no-such.toml"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Once it runs from the copy, install over it as a package does: a new
+    // file renamed into place.
+    let exe = PathBuf::from(format!("/proc/{}/exe", agent.id()));
+    let started = std::time::Instant::now();
+    while std::fs::read_link(&exe).ok().as_deref() != Some(program.as_path()) {
+        assert!(started.elapsed() < Duration::from_secs(10), "never started");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let next = desk.run.join("desk-gate.new");
+    std::fs::copy(env!("CARGO_BIN_EXE_desk-gate"), &next).unwrap();
+    std::fs::rename(&next, &program).unwrap();
+
+    // The upgraded daemon: all it needs to say is that it is another version.
+    let listener = UnixListener::bind(server::socket_path(&desk.run)).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let waiting = std::time::Instant::now();
+    let stream = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break stream,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(
+                    waiting.elapsed() < Duration::from_secs(30),
+                    "the agent never connected"
+                );
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => panic!("{e}"),
+        }
+    };
+    stream.set_nonblocking(false).unwrap();
+    let mut line = String::new();
+    BufReader::new(&stream).read_line(&mut line).unwrap();
+    assert_eq!(line.trim_end(), r#"{"cmd":"hello"}"#);
+    (&stream)
+        .write_all(b"{\"ok\":true,\"idle_seconds\":600,\"version\":\"9.9.9\"}\n")
+        .unwrap();
+
+    let output = agent.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let said = stdout(&output);
+    assert!(said.contains("the daemon is now 9.9.9"), "{said}");
+    assert!(said.contains(env!("CARGO_PKG_VERSION")), "{said}");
+}

@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
-use crate::agent::{self, Ended};
+use crate::agent::{self, Ended, Upgrade};
 #[cfg(not(windows))]
 use crate::clock;
 #[cfg(not(windows))]
@@ -1156,6 +1156,10 @@ fn daemon() -> ExitCode {
 fn run_agent(stay: bool) -> ExitCode {
     let run = run_dir();
     let mut waiting_said = false;
+    // Whether this process has spoken to a daemon before, and whether it
+    // has already said that the daemon is another version.
+    let mut reconnected = false;
+    let mut differs_said = false;
     loop {
         let mut client = match Client::connect(&run) {
             Ok(client) => client,
@@ -1176,14 +1180,44 @@ fn run_agent(stay: bool) -> ExitCode {
         };
         waiting_said = false;
         let mut ask = |request: &Request| client.ask(request);
-        let threshold = match agent::idle_threshold(&mut ask) {
-            Ok(threshold) => threshold,
+        let hello = match agent::hello(&mut ask) {
+            Ok(hello) => hello,
             Err(e) => {
                 eprintln!("desk-gate agent: {e}");
                 std::thread::sleep(Duration::from_secs(5));
                 continue;
             }
         };
+        let daemon_version = hello.daemon_version.as_deref();
+        match agent::upgrade(
+            daemon_version,
+            crate::VERSION,
+            reconnected,
+            agent::program_replaced(),
+        ) {
+            Upgrade::Current => differs_said = false,
+            // Not a failure: whatever started this agent (its unit, or the
+            // Windows service) starts the installed program in its place.
+            Upgrade::Leave => {
+                println!(
+                    "desk-gate agent: the daemon is now {}, and this agent is {}; ending, to be started again as the installed version",
+                    daemon_version.unwrap_or("another version"),
+                    crate::VERSION
+                );
+                return ExitCode::SUCCESS;
+            }
+            Upgrade::Differs if !differs_said => {
+                eprintln!(
+                    "desk-gate agent: warning: the daemon is {}, and this agent is {}; has the daemon been restarted since the upgrade, and is there one install only?",
+                    daemon_version.unwrap_or("another version"),
+                    crate::VERSION
+                );
+                differs_said = true;
+            }
+            Upgrade::Differs => {}
+        }
+        reconnected = true;
+        let threshold = hello.threshold;
         let mut source = match open_idle(threshold) {
             Ok(source) => source,
             // Without a source there is nothing to report; the daemon then

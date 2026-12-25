@@ -120,6 +120,7 @@ impl Control {
             Request::Status => self.status_response(),
             Request::Hello => Response {
                 idle_seconds: Some(self.idle_seconds),
+                version: Some(crate::VERSION.to_string()),
                 ..Response::ok()
             },
             Request::Idle { idle } => {
@@ -699,6 +700,7 @@ pub(crate) mod tests {
         let dir = RunDir::new();
         let response = control(&dir).handle(&Request::Hello, peer(DESK), NOW, &|| ());
         assert_eq!(response.idle_seconds, Some(600));
+        assert_eq!(response.version.as_deref(), Some(crate::VERSION));
     }
 
     #[test]
