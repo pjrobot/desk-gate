@@ -1,0 +1,41 @@
+name: Bug report
+description: Something desk-gate did wrong, or did not do
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A security problem does not belong here: see the security policy.
+        Change addresses and user names you would rather not publish.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `desk-gate --version` prints, and how you installed it (package, tarball, MSI, from source).
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Distribution and version, desktop and compositor (for example KDE Plasma 6 on Wayland), or the Windows version.
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Status and journal
+      description: "`desk-gate status`, and the end of `journalctl -u desk-gate -e`. For idle problems also `journalctl --user -u desk-gate-agent -e`. On Windows, the end of `C:\\ProgramData\\desk-gate\\desk-gate.log`."
+      render: text
+  - type: textarea
+    id: probe
+    attributes:
+      label: Probe
+      description: What `desk-gate probe 5` prints, run in the graphical session.
+      render: text
