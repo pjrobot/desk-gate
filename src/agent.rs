@@ -21,15 +21,77 @@ pub enum Ended {
     Source(BackendError),
 }
 
-/// Asks the daemon how long without input counts as idle.
-pub fn idle_threshold(
-    ask: &mut dyn FnMut(&Request) -> std::io::Result<Response>,
-) -> std::io::Result<Duration> {
+/// The daemon's answer to an agent introducing itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hello {
+    /// How long without input counts as idle.
+    pub threshold: Duration,
+    /// The daemon's version. A daemon before 0.2.0 final does not say.
+    pub daemon_version: Option<String>,
+}
+
+/// Introduces the agent to the daemon.
+pub fn hello(ask: &mut dyn FnMut(&Request) -> std::io::Result<Response>) -> std::io::Result<Hello> {
     let response = ask(&Request::Hello)?;
-    response
+    let threshold = response
         .idle_seconds
         .map(Duration::from_secs)
-        .ok_or_else(|| std::io::Error::other("the daemon did not say what counts as idle"))
+        .ok_or_else(|| std::io::Error::other("the daemon did not say what counts as idle"))?;
+    Ok(Hello {
+        threshold,
+        daemon_version: response.version,
+    })
+}
+
+/// What an agent does about a daemon of another version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Upgrade {
+    /// The same version, or a daemon that does not say: carry on.
+    Current,
+    /// Another version, and this agent is the one that is out of date: end,
+    /// so that whatever started it starts the installed program.
+    Leave,
+    /// Another version, but ending would start this same program again: say
+    /// so and carry on.
+    Differs,
+}
+
+/// An upgrade restarts the daemon and cannot reach into each person's
+/// session, so the agent there goes on running the program it was started
+/// from. It learns of the upgrade from the daemon it reconnects to.
+///
+/// It ends only when ending helps. `replaced` is whether the file this
+/// process runs from has been replaced; `reconnected` is whether this
+/// process has spoken to a daemon before, which is how an upgrade looks
+/// where `replaced` can't be told. An agent just started that meets another
+/// version (the daemon not restarted yet, or two installs side by side)
+/// would only be started again as itself, every few seconds.
+pub fn upgrade(daemon: Option<&str>, own: &str, reconnected: bool, replaced: bool) -> Upgrade {
+    match daemon {
+        None => Upgrade::Current,
+        Some(daemon) if daemon == own => Upgrade::Current,
+        Some(_) if replaced || reconnected => Upgrade::Leave,
+        Some(_) => Upgrade::Differs,
+    }
+}
+
+/// Whether the file this process runs from has been replaced since it
+/// started: an install renames the new program over the old one, and Linux
+/// then shows the old one's path as deleted. Elsewhere it is not known.
+pub fn program_replaced() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_link("/proc/self/exe").is_ok_and(|exe| link_says_deleted(&exe))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn link_says_deleted(exe: &std::path::Path) -> bool {
+    exe.as_os_str().to_string_lossy().ends_with(" (deleted)")
 }
 
 /// Reports `source`'s state to the daemon, through `ask`, until one of them
@@ -140,16 +202,58 @@ mod tests {
     }
 
     #[test]
-    fn the_threshold_comes_from_the_daemon() {
-        let threshold = idle_threshold(&mut |request| {
+    fn hello_brings_the_threshold_and_the_daemons_version() {
+        let hello = hello(&mut |request| {
             assert_eq!(*request, Request::Hello);
             Ok(Response {
                 idle_seconds: Some(420),
+                version: Some("0.2.0".to_string()),
                 ..Response::ok()
             })
         })
         .unwrap();
-        assert_eq!(threshold, Duration::from_secs(420));
-        assert!(idle_threshold(&mut |_| Ok(Response::ok())).is_err());
+        assert_eq!(hello.threshold, Duration::from_secs(420));
+        assert_eq!(hello.daemon_version.as_deref(), Some("0.2.0"));
+        assert!(super::hello(&mut |_| Ok(Response::ok())).is_err());
+    }
+
+    #[test]
+    fn a_daemon_before_the_version_was_sent_still_answers() {
+        let hello =
+            hello(&mut |_| Ok(serde_json::from_str(r#"{"ok":true,"idle_seconds":600}"#).unwrap()))
+                .unwrap();
+        assert_eq!(hello.daemon_version, None);
+        assert_eq!(upgrade(None, "0.2.0", true, true), Upgrade::Current);
+    }
+
+    #[test]
+    fn an_agent_left_behind_by_an_upgrade_ends() {
+        // The same version, however it got here.
+        assert_eq!(
+            upgrade(Some("0.2.0"), "0.2.0", true, true),
+            Upgrade::Current
+        );
+        // The program was replaced under it.
+        assert_eq!(upgrade(Some("0.2.1"), "0.2.0", false, true), Upgrade::Leave);
+        // It reconnected to a daemon that is now another version.
+        assert_eq!(upgrade(Some("0.2.1"), "0.2.0", true, false), Upgrade::Leave);
+    }
+
+    #[test]
+    fn an_agent_just_started_does_not_end_over_a_daemon_of_another_version() {
+        // Ending would start this same program again, and again.
+        assert_eq!(
+            upgrade(Some("0.2.1"), "0.2.0", false, false),
+            Upgrade::Differs
+        );
+    }
+
+    #[test]
+    fn a_replaced_program_is_read_from_the_link() {
+        use std::path::Path;
+        assert!(link_says_deleted(Path::new(
+            "/usr/local/bin/desk-gate (deleted)"
+        )));
+        assert!(!link_says_deleted(Path::new("/usr/bin/desk-gate")));
     }
 }
