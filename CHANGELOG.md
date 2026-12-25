@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-rc.5 (2026-12-25)
 
 - **An agent left running across an upgrade is replaced.** An upgrade restarts the daemon
   and cannot reach into each person's session, so the agent there went on running the old
