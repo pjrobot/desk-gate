@@ -49,10 +49,10 @@ is planned.
 
 | | Needs | Run on |
 | --- | --- | --- |
-| **System** | Linux with systemd and logind, x86_64 or aarch64 | An Arch-based distribution, x86_64 |
-| **Firewall** | nftables (the `nft` program) | nftables 1.1.7, IPv4 and IPv6 |
-| **Lock** | A screen locker that sets logind's `LockedHint` | KDE Plasma on Wayland |
-| **Idle** | Wayland `ext-idle-notify-v1`, GNOME's idle monitor or X11 | KDE Plasma on Wayland |
+| **System** | Linux with systemd and logind, x86_64 or aarch64 | An Arch-based distribution and Ubuntu 26.04 (in a virtual machine), x86_64 |
+| **Firewall** | nftables (the `nft` program) | nftables 1.1.6 and 1.1.7, IPv4 and IPv6 |
+| **Lock** | A screen locker that sets logind's `LockedHint` | KDE Plasma and GNOME, on Wayland |
+| **Idle** | Wayland `ext-idle-notify-v1`, GNOME's idle monitor or X11 | KDE Plasma and GNOME, on Wayland |
 
 Anything not in the last column is untested, and so are a few things on that desktop.
 [What desk-gate has been run on](docs/compatibility.md) says exactly which. Where no idle

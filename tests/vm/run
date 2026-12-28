@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Tests a desk-gate package on a real desktop, in a virtual machine.
+
+Run by hand before a release, not in CI: it needs /dev/kvm, QEMU, about 6 GB
+of memory and 15 GB of disk. It needs no root and changes nothing on this
+machine but its cache (~/.cache/desk-gate-vm): the guest's disk is an overlay
+that is thrown away. The first run builds the guest's image, which takes a
+while; later runs start from it.
+"""
+
+import argparse
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+import machine
+import scenarios
+import ubuntu
+
+GUESTS = {"ubuntu": ubuntu}
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("guest", choices=GUESTS)
+    parser.add_argument("--package", help="the package to test (default: what `mise run dist` made)")
+    parser.add_argument("--previous", help="the previous release's package, to upgrade from")
+    parser.add_argument("--show", action="store_true", help="show the guest's screen in a window")
+    parser.add_argument("--keep", action="store_true", help="at the end, leave the guest up until Enter is pressed")
+    parser.add_argument("--build-only", action="store_true", help="build the guest's image and stop")
+    args = parser.parse_args()
+    kind = GUESTS[args.guest]
+
+    if not os.access("/dev/kvm", os.R_OK | os.W_OK):
+        sys.exit("vm: /dev/kvm is not there, or not yours to use")
+    for program in ("qemu-system-x86_64", "qemu-img", "ssh", "ssh-keygen"):
+        if not shutil.which(program):
+            sys.exit(f"vm: {program} is not installed")
+    package = args.package or os.path.join(ROOT, "target/dist", kind.PACKAGE)
+    if not args.build_only:
+        for path in filter(None, (package, args.previous)):
+            if not os.path.isfile(path):
+                sys.exit(f"vm: {path} is not there (`mise run dist x86_64` makes the packages)")
+    with open(os.path.join(ROOT, "Cargo.toml")) as f:
+        version = re.search(r'^version = "(.*)"$', f.read(), re.M).group(1)
+
+    cache = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "desk-gate-vm")
+    os.makedirs(cache, exist_ok=True)
+    key = os.path.join(cache, "id_ed25519")
+    if not os.path.exists(key):
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "desk-gate-vm", "-f", key], check=True)
+
+    # Kept when something fails: the logs are in it.
+    work = tempfile.mkdtemp(prefix=f"run-{args.guest}-", dir=cache)
+    vm = None
+    failures = ["the run did not finish"]
+    try:
+        base = kind.build(cache, work, key, args.show)
+        if args.build_only:
+            failures = []
+            print(base)
+            return 0
+        disk = os.path.join(work, "disk.qcow2")
+        subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", base, disk], check=True)
+        vm = machine.Machine(disk, work, key, kind.USER, show=args.show)
+        guest = kind.Guest(vm)
+        vm.wait_for_ssh()
+        guest.wait_for_desktop()
+        print(f"desk-gate {version} on {guest.name} ({guest.versions()})", flush=True)
+        failures = scenarios.Run(guest, package, version, args.previous).all()
+        print(f"\n{len(failures)} failed" if failures else "\nall passed", flush=True)
+    except machine.GuestError as error:
+        print(f"vm: {error}", file=sys.stderr)
+    finally:
+        if vm:
+            if failures and vm.process.poll() is None:
+                try:
+                    vm.press("shift")  # the screen may be blank
+                    time.sleep(1)
+                    vm.screenshot(os.path.join(work, "screen.png"))
+                    kind.Guest(vm).save_logs(work)
+                except (machine.GuestError, OSError) as error:
+                    print(f"vm: not every log was saved: {error}", file=sys.stderr)
+            if args.keep and vm.process.poll() is None:
+                input("The guest is up: " + shlex.join(vm.ssh_argv()) + "\nPress Enter to throw it away. ")
+            vm.stop()
+        if failures:
+            disk = os.path.join(work, "disk.qcow2")
+            if os.path.exists(disk):
+                os.remove(disk)
+            print(f"vm: the logs are in {work}", file=sys.stderr)
+        else:
+            shutil.rmtree(work)
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
