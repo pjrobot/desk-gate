@@ -52,6 +52,10 @@ class Run:
         if not wait_until(lambda: "in use" in self.reason(), 10):
             raise GuestError(f"the daemon does not see the desk in use: {self.status()}")
 
+    def firewall_untouched(self):
+        if self.guest.firewall_check:  # not every distribution turns one on
+            self.check("the machine's own firewall is still on", self.guest.firewall_on())
+
     def all(self):
         for scenario in (self.installs, self.locks, self.idles, self.overrides, self.fails_closed,
                          self.reboots, self.uninstalls, self.upgrades):
@@ -154,7 +158,7 @@ class Run:
         self.check("the service started by itself", up)
         self.becomes("at the login screen the client is let in", True, POLL + AT_ONCE)
         self.check("the reason is that nobody is logged in", self.reason() == "no graphical session", self.reason())
-        self.check("the machine's own firewall is still on", self.guest.firewall_on())
+        self.firewall_untouched()
         self.guest.log_in()
         self.becomes("logged in: refused", False, POLL + AT_ONCE)
 
@@ -168,7 +172,7 @@ class Run:
             print("note: the session's agent goes on running, to no effect, until logout", flush=True)
         self.check("the config is kept", self.guest.config() == CONFIG)
         self.check("the client gets in, desk in use or not", self.vm.gated_in())
-        self.check("the machine's own firewall is still on", self.guest.firewall_on())
+        self.firewall_untouched()
 
     def upgrades(self):
         """An upgrade from the previous release"""
