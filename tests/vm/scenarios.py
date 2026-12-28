@@ -196,6 +196,11 @@ class Run:
         self.guest.install(self.package)
         said = self.vm.run("desk-gate --version")
         self.check(f"the program is {self.version}", said == f"desk-gate {self.version}", said)
+        if hasattr(self.guest, "products"):
+            # Windows can keep two versions side by side, and removing one
+            # would then take the service from the other.
+            products = self.guest.products()
+            self.check("it is installed once, not beside the old version", len(products) == 1, str(products))
         restarted = wait_until(lambda: self.guest.daemon_pid() not in (0, before), 15)
         self.check("the daemon was restarted", restarted)
         replaced = wait_until(lambda: self.guest.agent_pid() not in (0, old_agent)
