@@ -3,7 +3,7 @@
 desk-gate checks real session state, so it only works where that state is available. This
 page is exact about what has been run and what has only been written:
 
-What was run "in virtual machines" was run by `mise run test-vm`, with 0.2.0-rc.7.
+What was run "in virtual machines" was run by `mise run test-vm`, with 0.2.0-rc.8.
 
 | Area | What it needs, and what it has been run on |
 | --- | --- |

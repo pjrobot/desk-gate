@@ -45,7 +45,7 @@ it can read on the machine.
 ## What has been run
 
 **On Windows 11 Pro 26H2, in a virtual machine** (`mise run test-vm windows`, with the machine
-it runs on as the gated client, a build made after 0.2.0-rc.7, and Smart App Control off):
+it runs on as the gated client, 0.2.0-rc.8, and Smart App Control off):
 the installer, silently, on a Windows with nothing else installed; the client refused while
 the desk is in use, and let in within three seconds of Win+L; after unlocking, new
 connections refused at once and an open one cut after the drain time; the gate opened after
