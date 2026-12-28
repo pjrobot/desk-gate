@@ -35,7 +35,7 @@ signal-hook = "0.4.6"
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
 x11rb = { version = "0.14.0", features = ["screensaver"] }
-zbus = { version = "6.8.0", default-features = false, features = ["default-rt"] }
+zbus = { version = "6.9.0", default-features = false, features = ["default-rt"] }
 
 # Everything that touches Windows itself: declarations of the Win32 API, and
 # nothing that is built or linked from C.
