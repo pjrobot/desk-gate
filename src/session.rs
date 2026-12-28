@@ -1,7 +1,6 @@
 //! Which login session is "the desk".
 //!
-//! The bash version watched one named user's graphical session. The daemon
-//! is not that user any more, so it looks at every local graphical session
+//! The daemon is nobody's desktop user, so it looks at every local graphical session
 //! and picks the one a person could be sitting at: the one in the
 //! foreground, or failing that any other, which then reads as switched away
 //! from.

@@ -10,8 +10,6 @@
 mod windows;
 
 use std::fmt::Write as _;
-#[cfg(not(windows))]
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::PathBuf;
 use std::process::ExitCode;
 #[cfg(not(windows))]
@@ -38,8 +36,6 @@ use crate::decide::{Mode, Verdict};
 use crate::duration;
 use crate::gpu;
 #[cfg(not(windows))]
-use crate::migrate;
-#[cfg(not(windows))]
 use crate::platform::IdleSource;
 #[cfg(not(windows))]
 use crate::platform::linux::journal::KernelLog;
@@ -60,7 +56,7 @@ use crate::session;
 use crate::state::{NOT_RUNNING, State};
 
 #[cfg(windows)]
-use self::windows::{close, daemon, load, migrate_config, open_idle, probe, service};
+use self::windows::{close, daemon, load, open_idle, probe, service};
 
 /// One command: its name, its arguments, one line for the list, and the rest
 /// of what `desk-gate help NAME` prints.
@@ -305,28 +301,6 @@ Use it to check a desktop or distribution before relying on the gate there.
 "
         },
     },
-    CommandHelp {
-        name: "migrate-config",
-        args: "[--from CONF] [--to TOML|-] [--force]",
-        summary: "write desk-gate 0.1's desk-gate.conf as desk-gate.toml",
-        detail: if cfg!(windows) {
-            "\
-desk-gate 0.1 ran on Linux only, so on Windows there is nothing to migrate.
-"
-        } else {
-            "\
-Reads /etc/desk-gate/desk-gate.conf (or CONF) as text, never running it, and
-writes the same settings to /etc/desk-gate/desk-gate.toml (or TOML; `-`
-prints them and writes nothing).
-
-Only plain assignments are understood. A value the old file computed
-($(...), $VAR, backticks) stops it with the line number: work out the value
-and write it in the new file by hand. An existing file is not replaced
-without --force. The old file is left in place, and the new one gets its
-permissions, never wider ones.
-"
-        },
-    },
     #[cfg(windows)]
     CommandHelp {
         name: "service",
@@ -554,7 +528,6 @@ pub fn main(args: &[String]) -> ExitCode {
                 at_most(1)?;
                 probe(command, rest.first())
             }
-            "migrate-config" => migrate_config(command, rest),
             #[cfg(windows)]
             "service" => service(command, rest),
             "completions" => {
@@ -706,7 +679,7 @@ fn status(json: bool) -> ExitCode {
     let mut client = match Client::connect(&run) {
         Ok(client) => client,
         Err(e) => {
-            // The first line is 0.1's, on standard output, for whatever
+            // The first line goes to standard output, for whatever
             // reads it; what to do about it goes to standard error.
             if json {
                 print_json(None);
@@ -845,106 +818,6 @@ fn enforce(step: impl FnOnce(&mut NftEnforcer) -> crate::platform::Result<()>) -
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => fail(firewall_hint(&e)),
     }
-}
-
-#[cfg(not(windows))]
-/// Where the bash version kept its settings.
-const OLD_CONFIG: &str = "/etc/desk-gate/desk-gate.conf";
-
-#[cfg(not(windows))]
-/// `migrate-config`: reads the old shell-syntax file as text (it is never
-/// run), and writes the same settings as TOML. The old file is left alone,
-/// an existing new file is not replaced without `--force`, and the new file
-/// gets the old one's permissions, never wider.
-fn migrate_config(command: &CommandHelp, args: &[String]) -> ExitCode {
-    let mut from = PathBuf::from(OLD_CONFIG);
-    let mut to = PathBuf::from(config::DEFAULT_PATH);
-    let mut force = false;
-    let mut args = args.iter();
-    while let Some(arg) = args.next() {
-        match (arg.as_str(), args.len()) {
-            ("--force", _) => force = true,
-            ("--from", 1..) => from = PathBuf::from(args.next().map_or("", String::as_str)),
-            ("--to", 1..) => to = PathBuf::from(args.next().map_or("", String::as_str)),
-            ("--from" | "--to", 0) => {
-                return misuse(command, format!("{arg} needs a file name after it"));
-            }
-            _ => return misuse(command, format!("unexpected argument '{arg}'")),
-        }
-    }
-    let (conf, mode) = match std::fs::read_to_string(&from).and_then(|conf| {
-        // Read and write bits only: a config is not a program.
-        Ok((conf, std::fs::metadata(&from)?.permissions().mode() & 0o666))
-    }) {
-        Ok(read) => read,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return fail(format!(
-                "{}: there is no such file, so nothing to migrate (--from names another; a new install starts from desk-gate.toml.example)",
-                from.display()
-            ));
-        }
-        Err(e) => return fail(format!("{}: {e}", from.display())),
-    };
-    let migrated = match migrate::migrate(&conf, &from.display().to_string()) {
-        Ok(migrated) => migrated,
-        Err(e) => {
-            return fail(format!(
-                "{}: {e}\nNothing was written. The file is read as text and never run: replace that line with a plain NAME=value, or leave it out and set the value in the new file by hand.",
-                from.display()
-            ));
-        }
-    };
-    for note in &migrated.notes {
-        eprintln!("desk-gate: {}: {note}", from.display());
-    }
-    if to.as_os_str() == "-" {
-        print!("{}", migrated.toml);
-        return ExitCode::SUCCESS;
-    }
-    if let Err(e) = write_config(&to, &migrated.toml, mode, force) {
-        return if e.kind() == std::io::ErrorKind::AlreadyExists {
-            fail(format!(
-                "{} exists; not overwritten (--force replaces it)",
-                to.display()
-            ))
-        } else {
-            fail(format!("{}: {e}", to.display()))
-        };
-    }
-    eprintln!(
-        "desk-gate: wrote {} (mode {mode:04o}); {} is left as it was",
-        to.display(),
-        from.display()
-    );
-    if mode & 0o004 == 0 {
-        eprintln!(
-            "desk-gate: {} is not world-readable, as the old file was not: make sure the daemon's user can read it",
-            to.display()
-        );
-    }
-    ExitCode::SUCCESS
-}
-
-#[cfg(not(windows))]
-fn write_config(to: &std::path::Path, text: &str, mode: u32, force: bool) -> std::io::Result<()> {
-    use std::io::Write as _;
-    let permissions = std::fs::Permissions::from_mode(mode);
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).mode(mode);
-    if !force {
-        // Fails if the file is there, in the one step that creates it.
-        let mut file = options.create_new(true).open(to)?;
-        file.set_permissions(permissions)?;
-        return file.write_all(text.as_bytes());
-    }
-    // Replaced whole, by rename, so the daemon never reads half a file.
-    let mut tmp = to.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    let mut file = options.create(true).truncate(true).open(&tmp)?;
-    file.set_permissions(permissions)?;
-    file.write_all(text.as_bytes())?;
-    std::fs::rename(tmp, to)
 }
 
 pub enum Wake {
@@ -1342,7 +1215,6 @@ mod tests {
     use std::time::Instant;
 
     #[cfg(not(windows))]
-    // cli.bats: "watch refuses to run as root".
     #[test]
     fn the_daemon_refuses_to_run_as_root() {
         let refusal = refuse_root(0).unwrap_err();
@@ -1443,7 +1315,6 @@ mod tests {
                 );
             }
             assert!(script.contains("json"), "{shell}");
-            assert!(script.contains("force"), "{shell}");
         }
     }
 }

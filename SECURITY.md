@@ -18,7 +18,7 @@ with it.
 
 ## Supported versions
 
-The latest release gets fixes. 0.1, the bash script, does not: upgrade to 0.2.
+The latest release gets fixes.
 
 ## What isn't a vulnerability
 
