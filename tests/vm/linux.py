@@ -4,6 +4,7 @@ A distribution's own module says which image, which desktop and which package
 manager."""
 
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -69,6 +70,7 @@ class Guest:
     firewall_check = None  # shell that succeeds while the distribution's firewall is on
     user = USER
     gates_accounts = True
+    has_app = False  # the tray app is a package of its own
     shuts_when_frozen = True  # the allow is the kernel's, and runs out by itself
 
     def __init__(self, vm):
@@ -236,6 +238,61 @@ power_state: {mode: poweroff, timeout: 60}
     def remove(self):
         self.vm.run(self.remove_command, 120)
 
+    # --- the tray app ---
+
+    def install_app(self, package):
+        target = "/tmp/" + self.app_package
+        self.vm.put(package, target)
+        self.vm.run(self.install_command.format(target), 300)
+
+    def remove_app(self):
+        self.vm.run(self.remove_app_command, 120)
+
+    def app_installed(self):
+        return self.vm.try_run("test -e /usr/bin/desk-gate-tray").returncode == 0
+
+    def app_pid(self):
+        """The app's process, or 0."""
+        found = self.vm.try_run("pgrep -x -o desk-gate-tray").stdout.strip()  # 14 letters: not cut short
+        return int(found or 0)
+
+    def open_app(self):
+        """Opens the app as a person does: the desktop's search, and Enter."""
+        self.vm.press("esc")
+        self.vm.press("esc")
+        self.vm.press("meta_l")
+        time.sleep(2)
+        self.vm.type("gate")
+        time.sleep(3)
+        self.vm.press("ret")
+
+    def in_tray(self):
+        """Whether the desktop's tray has taken the app's icon; None where the
+        desktop has no tray."""
+        found = self.vm.try_run("busctl --user --json=short get-property org.kde.StatusNotifierWatcher"
+                                " /StatusNotifierWatcher org.kde.StatusNotifierWatcher RegisteredStatusNotifierItems")
+        if found.returncode != 0:
+            return None
+        owner = self.vm.try_run(f"busctl --user --json=short call org.freedesktop.DBus /org/freedesktop/DBus"
+                                f" org.freedesktop.DBus GetNameOwner s {self.tray_name()}").stdout
+        names = [self.tray_name()] + (json.loads(owner)["data"] if owner else [])
+        return any(item.startswith(name) for item in json.loads(found.stdout)["data"] for name in names)
+
+    def tray_name(self):
+        return f"org.kde.StatusNotifierItem-{self.app_pid()}-1"
+
+    def choose(self, label):
+        """Chooses from the tray icon's menu, by sending the app what a tray
+        sends it for a click."""
+        menu = f"busctl --user --json=short call {self.tray_name()} /MenuBar com.canonical.dbusmenu"
+        layout = json.loads(self.vm.run(f"{menu} GetLayout iias 0 -- -1 0"))["data"][1]
+        rows = {row["data"][1].get("label", {}).get("data"): row["data"][0] for row in layout[2]}
+        if label not in rows:
+            raise GuestError(f"the tray menu has no '{label}': {list(rows)}")
+        self.vm.run(f"{menu} Event isvu {rows[label]} clicked s '' 0")
+
+    # --- the config ---
+
     def configure(self, text):
         self.vm.run(f"sudo tee /etc/desk-gate/desk-gate.toml >/dev/null <<'END'\n{text}\nEND")
 
@@ -366,17 +423,23 @@ systemctl enable sddm.service
 
 class Apt:
     package = "desk-gate-linux-x86_64.deb"
+    app_package = "desk-gate-tray-linux-x86_64.deb"
     install_command = "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y {}"
     remove_command = "sudo DEBIAN_FRONTEND=noninteractive apt-get remove -y desk-gate"
+    remove_app_command = remove_command + "-tray"
 
 
 class Dnf:
     package = "desk-gate-linux-x86_64.rpm"
+    app_package = "desk-gate-tray-linux-x86_64.rpm"
     install_command = "sudo dnf install -y {}"
     remove_command = "sudo dnf remove -y desk-gate"
+    remove_app_command = remove_command + "-tray"
 
 
 class Pacman:
     package = "desk-gate-linux-x86_64.pkg.tar.zst"
+    app_package = "desk-gate-tray-linux-x86_64.pkg.tar.zst"
     install_command = "sudo pacman -U --noconfirm {}"
     remove_command = "sudo pacman -R --noconfirm desk-gate"
+    remove_app_command = remove_command + "-tray"

@@ -9,6 +9,10 @@
 # Cargo.toml; the units start /usr/bin/desk-gate; the daemon's user exists;
 # and after removal the program is gone and the config is still there.
 #
+# If the tray app's packages are there too (`mise run dist-app`), they are
+# installed beside desk-gate's: every library the app links to must come with
+# them, it must report the same version, and its menu entry must start it.
+#
 # The images are the distributions' current ones on purpose, not pinned: the
 # question is whether the package installs on what people run today.
 #
@@ -27,7 +31,8 @@ fail() {
 
 checked=0
 for package in "$dist"/desk-gate-linux-*.deb "$dist"/desk-gate-linux-*.rpm \
-    "$dist"/desk-gate-linux-*.pkg.tar.zst; do
+    "$dist"/desk-gate-linux-*.pkg.tar.zst "$dist"/desk-gate-tray-linux-*; do
+    case "$package" in *"/desk-gate-tray-linux-*" | *.sha256) continue ;; esac
     [ -f "$package" ] || fail "no packages in $dist"
     (cd "$dist" && sha256sum -c "${package##*/}.sha256")
     checked=$((checked + 1))
@@ -83,6 +88,24 @@ if command -v purge_package >/dev/null 2>&1; then
 fi
 '
 
+# The same for the tray app, with install_both and remove_app.
+# shellcheck disable=SC2016
+inside_app='
+set -eu
+fail() { echo "  FAILED: $*" >&2; exit 1; }
+install_both
+said="$(/usr/bin/desk-gate-tray --version)" || fail "the app does not start: $(ldd /usr/bin/desk-gate-tray | grep "not found")"
+[ "$said" = "desk-gate-tray $VERSION" ] || fail "--version says \"$said\", not $VERSION"
+entry=/usr/share/applications/desk-gate-tray.desktop
+grep -q "^Exec=/usr/bin/desk-gate-tray$" "$entry" || fail "$entry does not start the app"
+for size in 32 128 256 512; do
+    [ -s "/usr/share/icons/hicolor/${size}x$size/apps/desk-gate-tray.png" ] || fail "the $size pixel icon is missing"
+done
+remove_app
+[ ! -e /usr/bin/desk-gate-tray ] && [ ! -e "$entry" ] || fail "removal left the app behind"
+[ -x /usr/bin/desk-gate ] || fail "removing the app removed desk-gate"
+'
+
 try() {
     name="$1" image="$2" file="$3" commands="$4"
     [ -f "$dist/$file" ] || fail "$dist/$file is missing"
@@ -109,4 +132,36 @@ try arch docker.io/library/archlinux:latest "desk-gate-linux-$arch.pkg.tar.zst" 
 install_package() { pacman -Sy --noconfirm >/dev/null && pacman -U --noconfirm /dist/desk-gate-linux-$arch.pkg.tar.zst; }
 remove_package() { pacman -R --noconfirm desk-gate; }
 "
+
+if [ -f "$dist/desk-gate-tray-linux-$arch.deb" ]; then
+    try_app() {
+        name="$1-app" image="$2" commands="$3"
+        echo "$name ($image):"
+        "$container" run --rm -e "VERSION=$version" -v "$dist:/dist:ro" "$image" \
+            sh -c "$commands $inside_app" >"$dist/check-$name.log" 2>&1 || {
+            tail -n 40 "$dist/check-$name.log" >&2
+            fail "$name: see above"
+        }
+        rm -f "$dist/check-$name.log"
+        echo "  installs beside desk-gate, runs as $version, removes cleanly"
+    }
+    both="/dist/desk-gate-linux-$arch /dist/desk-gate-tray-linux-$arch"
+    of() { for path in $both; do printf '%s%s ' "$path" "$1"; done; }
+    try_app debian docker.io/library/debian:stable-slim "
+install_both() { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $(of .deb); }
+remove_app() { apt-get remove -y -qq desk-gate-tray; }
+"
+    try_app fedora registry.fedoraproject.org/fedora:latest "
+install_both() { dnf install -y -q --setopt=install_weak_deps=False $(of .rpm); }
+remove_app() { dnf remove -y -q desk-gate-tray; }
+"
+    try_app arch docker.io/library/archlinux:latest "
+install_both() { pacman -Sy --noconfirm >/dev/null && pacman -U --noconfirm $(of .pkg.tar.zst); }
+remove_app() { pacman -R --noconfirm desk-gate-tray; }
+"
+    try_app opensuse registry.opensuse.org/opensuse/tumbleweed:latest "
+install_both() { zypper -q -n refresh && zypper -n install --no-recommends --allow-unsigned-rpm $(of .rpm); }
+remove_app() { zypper -n remove desk-gate-tray; }
+"
+fi
 echo "check-packages: $checked package(s) have their checksum; $arch installed on Debian, Fedora and Arch"

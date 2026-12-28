@@ -5,8 +5,9 @@ name: Release
 #
 # The release holds, for Linux on each architecture, one tarball (a static
 # binary, its units, completions and install.sh) and a .deb, .rpm and Arch
-# package of the same tree; and for Windows on x86_64 the installer (.msi) and
-# the bare program (.exe), neither signed. A SHA-256 file sits beside each,
+# package of the same tree; the tray app's packages for x86_64; and for Windows
+# on x86_64 the installer (.msi, with the tray app in it) and the bare program
+# (.exe), neither signed. A SHA-256 file sits beside each,
 # which is what the README's install steps download, and each has a signed
 # build provenance attestation (`gh attestation verify`).
 #
@@ -84,13 +85,17 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The program and its installer, tested, built and installed on a Windows
+  # The tray app's Linux packages, built and installed exactly as CI does it.
+  tray:
+    uses: ./.github/workflows/tray.yml
+
+  # The program, the tray app and their installer, tested, built and installed on a Windows
   # runner exactly as CI does it.
   windows:
     uses: ./.github/workflows/windows.yml
 
   publish:
-    needs: [linux, windows]
+    needs: [linux, tray, windows]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -112,6 +117,11 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
+          name: desk-gate-tray-linux
+          path: release
+
+      - uses: actions/download-artifact@v8
+        with:
           name: desk-gate-windows-x86_64-msi
           path: release
 
@@ -129,9 +139,9 @@ jobs:
           rmdir exe
           sha256sum desk-gate-windows-x86_64.exe > desk-gate-windows-x86_64.exe.sha256
           for sum in *.sha256; do sha256sum -c "$sum"; done
-          # Sixteen for Linux and four for Windows: a file that went missing
+          # Sixteen for Linux, six for the tray app there, and four for Windows: a file that went missing
           # on the way stops the release.
-          test "$(find . -type f | wc -l)" -eq 20
+          test "$(find . -type f | wc -l)" -eq 26
           ls -l
 
       - name: Attest where the files were built
@@ -142,6 +152,9 @@ jobs:
             release/desk-gate-linux-*.deb
             release/desk-gate-linux-*.rpm
             release/desk-gate-linux-*.pkg.tar.zst
+            release/desk-gate-tray-linux-*.deb
+            release/desk-gate-tray-linux-*.rpm
+            release/desk-gate-tray-linux-*.pkg.tar.zst
             release/desk-gate-windows-*.msi
             release/desk-gate-windows-*.exe
 
