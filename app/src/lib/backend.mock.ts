@@ -1,7 +1,6 @@
 /**
- * A stand-in for the shell, for a browser: `?scene=<name>` picks what it shows, `&theme=dark`
- * or `light` pins the theme, and `&refuse` makes it turn overrides down as the daemon would
- * for someone who is not at the desk. Its clock stands still, so a screenshot is the same
+ * A stand-in for the shell, for a browser: `?scene=<name>` picks what it shows, and `&refuse`
+ * makes it turn overrides down as the daemon would for someone who is not at the desk. Its clock stands still, so a screenshot is the same
  * every time.
  */
 import type { Backend } from "./backend.ts";
@@ -9,8 +8,6 @@ import type { Action, AppState, Gate, Outcome } from "./protocol.ts";
 import { GATES, NOW, SCENE_NAMES, type SceneName, scene } from "./scenes.ts";
 
 const params = new URLSearchParams(globalThis.location?.search ?? "");
-const theme = params.get("theme");
-if (theme === "dark" || theme === "light") document.documentElement.dataset.theme = theme;
 
 const asked = params.get("scene") ?? "in_use";
 const name = SCENE_NAMES.find((known) => known === asked) ?? ("in_use" satisfies SceneName);

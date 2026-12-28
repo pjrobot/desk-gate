@@ -2,7 +2,7 @@ import { useId } from "react";
 import { Fold } from "./Card.tsx";
 
 /** The app's own setting, and what is not needed day to day: the raw status, and what this is. */
-export function Details({
+export function Settings({
   startsAtLogin,
   onStartsAtLogin,
   version,
@@ -16,13 +16,13 @@ export function Details({
 }) {
   const id = useId();
   return (
-    <Fold title="Settings and details">
+    <Fold title="Settings">
       <div className="flex flex-col gap-2 text-xs text-muted">
         <div className="flex items-center gap-2 text-sm text-fg">
           <input
             id={id}
             type="checkbox"
-            className="size-4 accent-accent"
+            className="size-4 accent-allowed"
             checked={startsAtLogin ?? false}
             disabled={startsAtLogin === null}
             onChange={(event) => onStartsAtLogin(event.target.checked)}

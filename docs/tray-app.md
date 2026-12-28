@@ -27,14 +27,15 @@ the window.
 gate is automatic or overridden and for how long, Allow for 30 minutes / 1 hour / 4 hours /
 until I say, Block until I say, Back to automatic, Open and Quit.
 
-**The window** is small (380 by 560) and has the same, with the reason in plain words and
-since when, and an override of any length up to seven days. Below those, three sections fold
-open one at a time: who is gated, the changes seen since the app started, and settings and
-details (starting at login, the raw status line, the version). Closing the window leaves the
-app in the tray.
+**The window** is small (380 by 560). At the top is the gate, which swings open and shut, with
+the reason in plain words and since when. A switch says who decides: Allow, Automatic (the
+daemon decides, which is the usual state) or Block. Under it is how long an Allow or a Block
+lasts, up to seven days; picking a length while one is in force changes it, counted from now.
+Below those, three sections fold open one at a time: who is gated, the changes seen since the
+app started, and settings (starting at login, the raw status line, the version). Closing the
+window leaves the app in the tray. It has one theme, a dark one.
 
-![The window in the light theme](tray-app/window-light.png)
-![The window in the dark theme](tray-app/window-dark.png)
+![The window: blocked, allowed for a while, held shut by a safety rule, its list of changes, and without a daemon](tray-app/window.png)
 
 These pictures are of the window's code in a headless browser over invented data
 (`pnpm screenshots`). The app itself draws with the system's webview.

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Controls } from "@/components/Controls.tsx";
-import { Details } from "@/components/Footer.tsx";
 import { Gated } from "@/components/Gated.tsx";
 import { History } from "@/components/History.tsx";
-import { ActionError, GateNotice } from "@/components/Notices.tsx";
+import { ActionError, SafetyNotice } from "@/components/Notices.tsx";
+import { Settings } from "@/components/Settings.tsx";
 import { StatusCard } from "@/components/StatusCard.tsx";
 import { backend, type Unlisten } from "@/lib/backend.ts";
 import { describe, describeChange } from "@/lib/describe.ts";
@@ -91,22 +91,15 @@ export function App() {
   );
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-xl flex-col gap-2 p-2">
+    <main className="mx-auto flex min-h-screen max-w-md flex-col gap-4 p-3">
       <StatusCard view={view} />
       {error && <ActionError message={error} onDismiss={() => setError(null)} />}
-      <GateNotice
-        override={view.override}
-        safety={view.safety}
-        busy={busy}
-        onCancel={() => act({ action: "auto" })}
-      />
-      {view.canOverride && (
-        <Controls busy={busy} offerAutomatic={view.canGoAutomatic && !view.override} onAct={act} />
-      )}
-      <div className="rounded-card border border-border bg-surface">
-        {view.gated && <Gated gated={view.gated} />}
+      {view.safety && <SafetyNotice notice={view.safety} />}
+      {view.canOverride && <Controls override={view.override} busy={busy} onAct={act} />}
+      <div className="flex flex-col gap-2.5">
+        {view.gated && <Gated gated={view.gated} allowed={view.tone === "allowed"} />}
         <History changes={changes} />
-        <Details
+        <Settings
           startsAtLogin={startsAtLogin}
           onStartsAtLogin={changeStartsAtLogin}
           version={version}

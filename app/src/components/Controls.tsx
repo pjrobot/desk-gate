@@ -1,140 +1,123 @@
-import { useId, useState } from "react";
-import { cx } from "@/lib/cx.ts";
-import { customSeconds, span, type Unit } from "@/lib/format.ts";
+import { useId, useRef, useState } from "react";
+import { backend } from "@/lib/backend.ts";
+import type { OverrideView } from "@/lib/describe.ts";
+import { span } from "@/lib/format.ts";
+import {
+  isPreset,
+  type Length,
+  type Picked,
+  PRESETS,
+  request,
+  shortLength,
+  shownLength,
+} from "@/lib/length.ts";
 import type { Action, Mode } from "@/lib/protocol.ts";
 import { Button } from "./Button.tsx";
+import { CustomLength } from "./CustomLength.tsx";
 
-/** The lengths offered outright, as in the tray's menu. */
-const PRESETS = [30 * 60, 60 * 60, 4 * 60 * 60] as const;
-
-const FIELD =
-  "min-h-9 rounded-control border border-control-border bg-surface px-2 py-1 text-sm text-fg";
-const LEGEND = "float-left mb-1 w-full text-sm text-fg";
-
-function override(mode: Mode, seconds: number | null): Action {
-  return { action: "override", mode, seconds };
-}
+const LABEL: Readonly<Record<Mode, string>> = { allow: "Allow", block: "Block" };
 
 /**
- * Everything that changes the gate: the offered allows, a block, a typed length. The way back
- * to automatic is here only when no notice above already offers it.
+ * Everything that changes the gate. The switch says who decides: the person, either way, or
+ * the daemon. The lengths are for the next Allow or Block, and change one already in force.
  */
 export function Controls({
+  override,
   busy,
-  offerAutomatic,
   onAct,
 }: {
+  override: OverrideView | null;
   busy: boolean;
-  offerAutomatic: boolean;
   onAct: (action: Action) => void;
 }) {
-  const [amount, setAmount] = useState("90");
-  const [unit, setUnit] = useState<Unit>("minutes");
-  const [problem, setProblem] = useState<string | null>(null);
-  const amountId = useId();
-  const unitId = useId();
-  const legendId = useId();
+  const [picked, setPicked] = useState<Picked>({ length: 30 * 60, until: null });
+  const dialog = useRef<HTMLDialogElement>(null);
+  const lengthsId = useId();
 
-  const custom = (mode: Mode) => {
-    const length = customSeconds(amount, unit);
-    if ("error" in length) {
-      setProblem(length.error);
-      return;
-    }
-    setProblem(null);
-    onAct(override(mode, length.seconds));
+  const ask = (mode: Mode, length: Length) => {
+    setPicked({ length, until: length === null ? null : backend.now() + length });
+    onAct({ action: "override", mode, seconds: length });
+  };
+  const pick = (length: Length) => {
+    if (override) ask(override.mode, length);
+    else setPicked({ length, until: null });
+  };
+
+  const shown = shownLength(override, picked);
+  const on = override?.mode ?? "picked";
+  const custom = shown != null && !isPreset(shown) ? shown : null;
+
+  const side = (mode: Mode) => {
+    const words = request(mode, picked.length === null ? null : span(picked.length));
+    return (
+      <Button
+        size="large"
+        on={override?.mode === mode ? mode : null}
+        aria-pressed={override?.mode === mode}
+        aria-label={words}
+        title={words}
+        disabled={busy}
+        onClick={() => ask(mode, picked.length)}
+      >
+        {LABEL[mode]}
+      </Button>
+    );
   };
 
   return (
-    <section
-      aria-label="Override"
-      className="flex flex-col gap-2 rounded-card border border-border bg-surface p-3"
-    >
-      <fieldset>
-        <legend className={LEGEND}>Let clients in, even while the desk is in use, for</legend>
-        <div className="grid w-full grid-cols-2 gap-2">
-          {PRESETS.map((seconds) => (
+    <section aria-label="Override" className="flex flex-col gap-3">
+      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset cannot be a grid in every webview */}
+      <div
+        role="group"
+        aria-label="Who may use the GPU"
+        className="frame frame-quiet grid grid-cols-3 gap-2 bg-sunken p-2"
+      >
+        {side("allow")}
+        <Button
+          size="large"
+          on={override ? null : "picked"}
+          aria-pressed={!override}
+          title="Let desk-gate decide"
+          disabled={busy}
+          onClick={() => onAct({ action: "auto" })}
+        >
+          Automatic
+        </Button>
+        {side("block")}
+      </div>
+
+      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset cannot be a grid in every webview */}
+      <div role="group" aria-labelledby={lengthsId} className="flex flex-col gap-2 px-0.5">
+        <p id={lengthsId} className="text-center text-xs text-muted">
+          {override ? "Change how long it lasts, from now" : "How long Allow or Block will last"}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {PRESETS.map(({ length, label }) => (
             <Button
-              key={seconds}
+              key={label}
+              className="grow"
+              on={shown === length ? on : null}
+              aria-pressed={shown === length}
               disabled={busy}
-              aria-label={`Allow for ${span(seconds)}`}
-              onClick={() => onAct(override("allow", seconds))}
+              onClick={() => pick(length)}
             >
-              {span(seconds)}
+              {label}
             </Button>
           ))}
           <Button
+            className="grow"
+            on={custom === null ? null : on}
+            aria-pressed={custom !== null}
+            aria-haspopup="dialog"
+            aria-label={custom === null ? undefined : `${shortLength(custom)}, custom length`}
             disabled={busy}
-            aria-label="Allow until I say"
-            onClick={() => onAct(override("allow", null))}
+            onClick={() => dialog.current?.showModal()}
           >
-            Until I say
+            {custom === null ? "Custom" : shortLength(custom)}
           </Button>
         </div>
-      </fieldset>
-
-      <fieldset>
-        {/* The legend gives way to what is wrong with the length, so nothing below it moves. */}
-        <legend id={legendId} aria-live="polite" className={cx(LEGEND, problem && "text-blocked")}>
-          {problem ?? "Or allow or block for a length of your own"}
-        </legend>
-        <div className="flex w-full flex-wrap items-center gap-2">
-          <label htmlFor={amountId} className="sr-only">
-            Amount
-          </label>
-          <input
-            id={amountId}
-            type="text"
-            inputMode="numeric"
-            autoComplete="off"
-            value={amount}
-            aria-invalid={problem !== null}
-            aria-describedby={legendId}
-            onChange={(event) => {
-              setAmount(event.target.value);
-              setProblem(null);
-            }}
-            className={`${FIELD} w-14 tabular-nums`}
-          />
-          <label htmlFor={unitId} className="sr-only">
-            Unit
-          </label>
-          <select
-            id={unitId}
-            value={unit}
-            onChange={(event) => setUnit(event.target.value === "hours" ? "hours" : "minutes")}
-            className={`${FIELD} min-w-0 flex-1`}
-          >
-            <option value="minutes">minutes</option>
-            <option value="hours">hours</option>
-          </select>
-          <Button
-            disabled={busy}
-            aria-label="Allow for this length"
-            onClick={() => custom("allow")}
-          >
-            Allow
-          </Button>
-          <Button
-            disabled={busy}
-            aria-label="Block for this length"
-            onClick={() => custom("block")}
-          >
-            Block
-          </Button>
-        </div>
-      </fieldset>
-
-      <div className={cx("grid gap-2", offerAutomatic ? "grid-cols-2" : "grid-cols-1")}>
-        <Button disabled={busy} onClick={() => onAct(override("block", null))}>
-          Block until I say
-        </Button>
-        {offerAutomatic && (
-          <Button disabled={busy} onClick={() => onAct({ action: "auto" })}>
-            Back to automatic
-          </Button>
-        )}
       </div>
+      <CustomLength dialog={dialog} on={on} onApply={pick} />
     </section>
   );
 }

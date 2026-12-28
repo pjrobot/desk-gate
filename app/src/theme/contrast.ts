@@ -1,5 +1,5 @@
 /**
- * WCAG 2.2 contrast between the colour tokens, and reading the themes out of the token
+ * WCAG 2.2 contrast between the colour tokens, and reading the theme out of the token
  * stylesheet. Used only by the tests.
  */
 
@@ -59,23 +59,9 @@ export function blocks(css: string): Map<string, Map<string, string>> {
   return found;
 }
 
-export const LIGHT = ":root";
-export const DARK_SYSTEM = '@media (prefers-color-scheme: dark) > :root:not([data-theme="light"])';
-export const DARK_CHOSEN = ':root[data-theme="dark"]';
-
-/** The themes a person can be shown: each dark block laid over the light one. */
-export function themes(css: string): Map<string, Tokens> {
-  const all = blocks(css);
-  const light = all.get(LIGHT);
-  if (!light) throw new Error("the stylesheet has no :root block");
-  const over = (key: string): Tokens => {
-    const block = all.get(key);
-    if (!block) throw new Error(`the stylesheet has no ${key} block`);
-    return new Map([...light, ...block]);
-  };
-  return new Map([
-    ["light", light],
-    ["dark (system)", over(DARK_SYSTEM)],
-    ["dark (chosen)", over(DARK_CHOSEN)],
-  ]);
+/** The tokens of the one theme. */
+export function theme(css: string): Tokens {
+  const root = blocks(css).get(":root");
+  if (!root) throw new Error("the stylesheet has no :root block");
+  return root;
 }

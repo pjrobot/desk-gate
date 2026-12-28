@@ -15,6 +15,8 @@ export interface OverrideView {
   text: string;
   /** `42 minutes left`; null when it has no end. */
   left: string | null;
+  /** When it ends; null when it has no end. */
+  until: number | null;
   /** An allow that a safety rule is holding back. */
   waiting: boolean;
 }
@@ -57,7 +59,6 @@ export interface View {
   /** Present when there is no verdict to show. */
   help: Help | null;
   canOverride: boolean;
-  canGoAutomatic: boolean;
   /** The sentence `desk-gate status` prints. */
   statusLine: string;
 }
@@ -145,6 +146,7 @@ function overrideView(
     mode,
     text: waiting ? `An allow is set ${end}` : `${doing} ${end}`,
     left: until === null ? null : remaining(until - now),
+    until,
     waiting,
   };
 }
@@ -171,7 +173,6 @@ function unreachable(gate: Extract<Gate, { kind: "unreachable" | "refused" }>): 
     safety: null,
     gated: null,
     canOverride: false,
-    canGoAutomatic: false,
     statusLine: gate.statusLine,
   } as const;
   if (gate.kind === "refused") {
@@ -241,7 +242,6 @@ const CHECKING: View = {
   gated: null,
   help: null,
   canOverride: false,
-  canGoAutomatic: false,
   statusLine: "",
 };
 
@@ -268,9 +268,6 @@ export function describe(gate: Gate | null, now: number, zone: Zone): View {
     gated: parseClients(status.clients),
     help: null,
     canOverride: true,
-    // A daemon that does not report overrides may hold one behind a safety rule, so the way
-    // back stays open there.
-    canGoAutomatic: override !== null || safety,
     statusLine: gate.statusLine,
   };
 }

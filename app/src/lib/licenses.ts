@@ -3,13 +3,17 @@
  * which reads what pnpm reports for the installed packages.
  */
 
-/** Permissive licences: what may be shipped inside an MIT app. */
+/**
+ * Permissive licences: what may be shipped inside an MIT app. OFL-1.1 is the window's font
+ * (@fontsource/bitter): it may be bundled with any program, and covers only the font.
+ */
 export const PERMISSIVE: readonly string[] = [
   "MIT",
   "Apache-2.0",
   "ISC",
   "BSD-3-Clause",
   "BlueOak-1.0.0",
+  "OFL-1.1",
 ];
 
 /**
