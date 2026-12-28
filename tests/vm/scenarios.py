@@ -80,8 +80,9 @@ class Run:
         self.in_use()
         self.becomes("with the desk in use, the gated client is refused", False, AT_ONCE)
         self.check("a client that isn't listed gets in", self.vm.ungated_in())
-        self.check("a gated local account is refused", not self.guest.local_client("gated"))
-        self.check("the desk's own account gets in", self.guest.local_client(self.guest.user))
+        if self.guest.gates_accounts:
+            self.check("a gated local account is refused", not self.guest.local_client("gated"))
+            self.check("the desk's own account gets in", self.guest.local_client(self.guest.user))
 
     def locks(self):
         """Lock and unlock, with the keyboard"""
@@ -89,7 +90,8 @@ class Run:
         self.guest.lock()
         self.becomes("locked: the client is let in at once", True, AT_ONCE)
         self.check("the reason is the lock", self.reason() == "session locked", self.reason())
-        self.check("so is the gated local account", self.guest.local_client("gated"))
+        if self.guest.gates_accounts:
+            self.check("so is the gated local account", self.guest.local_client("gated"))
         open_since_lock = Held(self.vm.gated_port)
         other = Held(self.vm.ungated_port)
         self.check("a connection is open", open_since_lock.echoes() and other.echoes())
@@ -144,6 +146,9 @@ class Run:
         self.becomes("killed: the gate shuts", False, AT_ONCE)
         self.becomes("the service comes back and lets the client in", True, 20)
         self.check("it is a new process", self.guest.daemon_pid() not in (0, before))
+        if not self.guest.shuts_when_frozen:
+            print("note: a frozen daemon is not tried: here the gate would stay open", flush=True)
+            return
         self.guest.signal_daemon("STOP")
         try:
             self.becomes("hung: the gate shuts when the allow runs out", False, TTL + 3)

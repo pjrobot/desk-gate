@@ -7,7 +7,7 @@ What was run "in virtual machines" was run by `mise run test-vm`, with 0.2.0-rc.
 
 | Area | What it needs, and what it has been run on |
 | --- | --- |
-| **Operating system** | Linux. macOS is planned and not yet available. Windows is a preview that has run only in CI: see [Windows](windows.md). |
+| **Operating system** | Linux. macOS is planned and not yet available. Windows is a preview that has run in CI and on Windows 11 in a virtual machine: see [Windows](windows.md). |
 | **Architecture** | x86_64 and aarch64, as static binaries. The daemon that has run on a desktop was an x86_64 build from a checkout, linked against glibc. The static x86_64 binary has run in CI, where the tests run it, and on four distributions in virtual machines. **The aarch64 binary is built by every CI run and has never been run.** |
 | **Init and session** | systemd with logind. Required. Run on systemd 262, on an Arch-based distribution, and, in virtual machines, on systemd 257 (Debian 13), 259 (Ubuntu 26.04), 262 (Fedora 45, with SELinux enforcing) and 263 (Arch Linux); the daemon ran under its hardened unit on all of them. Other distributions are untested. |
 | **Firewall** | nftables: the `nft` program, in `/usr/sbin`, `/usr/bin` or `/sbin`. Required. Run with nftables 1.1.3, 1.1.6 and 1.1.7, and beside an active `ufw` (Ubuntu) and `firewalld` (Fedora). IPv4 and IPv6 clients. |
