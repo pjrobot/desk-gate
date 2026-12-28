@@ -48,3 +48,7 @@ The daemon runs as the `desk-gate` user and must be able to read
 `/etc/desk-gate/desk-gate.toml`: mode `0644`, or group `desk-gate` and mode `0640`. A setting
 it doesn't know is an error that names the line, so a misspelling is noticed.
 [`desk-gate.toml.example`](../desk-gate.toml.example) has every setting with its default.
+
+---
+
+Still on 0.1, the bash script? See [moving from 0.1](upgrading-from-0.1.md).
