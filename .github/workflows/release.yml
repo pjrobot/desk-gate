@@ -7,7 +7,7 @@ name: Release
 # binary, its units, completions and install.sh) and a .deb, .rpm and Arch
 # package of the same tree; the tray app's packages for x86_64; and for Windows
 # on x86_64 the installer (.msi, with the tray app in it) and the bare program
-# (.exe), neither signed. A SHA-256 file sits beside each,
+# (.exe), neither signed; and install.sh, which picks the right Linux packages. A SHA-256 file sits beside each,
 # which is what the README's install steps download, and each has a signed
 # build provenance attestation (`gh attestation verify`).
 #
@@ -135,19 +135,21 @@ jobs:
       - name: Name the Windows program and check every checksum
         working-directory: release
         run: |
+          cp ../install.sh .
           mv exe/desk-gate.exe desk-gate-windows-x86_64.exe
           rmdir exe
           sha256sum desk-gate-windows-x86_64.exe > desk-gate-windows-x86_64.exe.sha256
           for sum in *.sha256; do sha256sum -c "$sum"; done
-          # Sixteen for Linux, six for the tray app there, and four for Windows: a file that went missing
+          # Sixteen for Linux, six for the tray app there, four for Windows, and install.sh: a file that went missing
           # on the way stops the release.
-          test "$(find . -type f | wc -l)" -eq 26
+          test "$(find . -type f | wc -l)" -eq 27
           ls -l
 
       - name: Attest where the files were built
         uses: actions/attest@v4
         with:
           subject-path: |
+            release/install.sh
             release/desk-gate-linux-*.tar.gz
             release/desk-gate-linux-*.deb
             release/desk-gate-linux-*.rpm

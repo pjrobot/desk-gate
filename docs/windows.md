@@ -10,8 +10,9 @@ Each [release](https://github.com/pjrobot/desk-gate/releases) has an installer,
 with a `.sha256` beside it. Neither is signed, so SmartScreen warns about them, and a machine
 with Smart App Control on refuses them.
 
-The installer puts `desk-gate.exe` in `C:\Program Files\desk-gate`, adds that folder to the
-machine's `PATH`, and runs `desk-gate service install`. It starts nothing. Then, from an
+The installer puts desk-gate and the [tray app](tray-app.md) in
+`C:\Program Files\desk-gate`, adds that folder to the machine's `PATH`, puts the app in the
+Start menu, and runs `desk-gate service install`. It starts nothing. Then, from an
 elevated prompt:
 
 ```
@@ -21,7 +22,8 @@ desk-gate status
 ```
 
 Installing a newer version over it stops the service, replaces the program and starts the
-service again if it was running; the firewall block stays in place throughout. Uninstalling
+service again if it was running; the firewall block stays in place throughout. It closes the tray app, which you open again
+yourself. Uninstalling
 from Settings runs `desk-gate service uninstall` and takes the folder off `PATH`.
 
 Without the installer: download `desk-gate-windows-x86_64.exe` and rename it, or build

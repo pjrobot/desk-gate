@@ -262,7 +262,8 @@ power_state: {mode: poweroff, timeout: 60}
         self.vm.press("esc")
         self.vm.press("meta_l")
         time.sleep(2)
-        self.vm.type("gate")
+        for key in ("d", "e", "s", "k", "minus", "g", "a", "t", "e"):
+            self.vm.press(key)
         time.sleep(3)
         self.vm.press("ret")
 

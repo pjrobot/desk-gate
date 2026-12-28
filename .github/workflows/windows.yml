@@ -135,7 +135,9 @@ jobs:
         working-directory: app/src-tauri
         run: cargo test --locked
 
+      # In bash: PowerShell keeps the `--` for itself.
       - name: Build the release program
+        shell: bash
         run: pnpm tauri build --no-bundle -- --locked
 
       # As for desk-gate.exe in `build`.

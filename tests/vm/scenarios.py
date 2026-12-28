@@ -156,6 +156,7 @@ class Run:
         if self.app_package:
             guest.install_app(self.app_package)
         self.becomes("installed: still refused", False, AT_ONCE)
+        time.sleep(10)  # a desktop takes a few seconds to notice a new menu entry
         guest.open_app()
         self.check("it opens from the desktop's own search", wait_until(guest.app_pid, 15))
         time.sleep(4)  # the window draws, and takes the keyboard

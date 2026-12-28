@@ -10,8 +10,10 @@
 # and after removal the program is gone and the config is still there.
 #
 # If the tray app's packages are there too (`mise run dist-app`), they are
-# installed beside desk-gate's: every library the app links to must come with
-# them, it must report the same version, and its menu entry must start it.
+# installed beside desk-gate's by install.sh, as a person would, with this
+# directory standing in for the releases page: every library the app links to
+# must come with them, it must report the same version, and its menu entry must
+# start it.
 #
 # The images are the distributions' current ones on purpose, not pinned: the
 # question is whether the package installs on what people run today.
@@ -88,12 +90,13 @@ if command -v purge_package >/dev/null 2>&1; then
 fi
 '
 
-# The same for the tray app, with install_both and remove_app.
+# The same for the tray app, with prepare and remove_app.
 # shellcheck disable=SC2016
 inside_app='
 set -eu
 fail() { echo "  FAILED: $*" >&2; exit 1; }
-install_both
+prepare
+DESK_GATE_RELEASES=file:///releases sh /install.sh --yes
 said="$(/usr/bin/desk-gate-tray --version)" || fail "the app does not start: $(ldd /usr/bin/desk-gate-tray | grep "not found")"
 [ "$said" = "desk-gate-tray $VERSION" ] || fail "--version says \"$said\", not $VERSION"
 entry=/usr/share/applications/desk-gate-tray.desktop
@@ -137,31 +140,29 @@ if [ -f "$dist/desk-gate-tray-linux-$arch.deb" ]; then
     try_app() {
         name="$1-app" image="$2" commands="$3"
         echo "$name ($image):"
-        "$container" run --rm -e "VERSION=$version" -v "$dist:/dist:ro" "$image" \
-            sh -c "$commands $inside_app" >"$dist/check-$name.log" 2>&1 || {
+        "$container" run --rm -e "VERSION=$version" -v "$dist:/releases/latest/download:ro" \
+            -v "$PWD/install.sh:/install.sh:ro" "$image" sh -c "$commands $inside_app" >"$dist/check-$name.log" 2>&1 || {
             tail -n 40 "$dist/check-$name.log" >&2
             fail "$name: see above"
         }
         rm -f "$dist/check-$name.log"
-        echo "  installs beside desk-gate, runs as $version, removes cleanly"
+        echo "  install.sh installs it beside desk-gate, it runs as $version, removes cleanly"
     }
-    both="/dist/desk-gate-linux-$arch /dist/desk-gate-tray-linux-$arch"
-    of() { for path in $both; do printf '%s%s ' "$path" "$1"; done; }
     try_app debian docker.io/library/debian:stable-slim "
-install_both() { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $(of .deb); }
+prepare() { apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates; }
 remove_app() { apt-get remove -y -qq desk-gate-tray; }
 "
     try_app fedora registry.fedoraproject.org/fedora:latest "
-install_both() { dnf install -y -q --setopt=install_weak_deps=False $(of .rpm); }
+prepare() { :; }
 remove_app() { dnf remove -y -q desk-gate-tray; }
 "
     try_app arch docker.io/library/archlinux:latest "
-install_both() { pacman -Sy --noconfirm >/dev/null && pacman -U --noconfirm $(of .pkg.tar.zst); }
+prepare() { pacman -Sy --noconfirm >/dev/null; }
 remove_app() { pacman -R --noconfirm desk-gate-tray; }
 "
     try_app opensuse registry.opensuse.org/opensuse/tumbleweed:latest "
-install_both() { zypper -q -n refresh && zypper -n install --no-recommends --allow-unsigned-rpm $(of .rpm); }
+prepare() { zypper -q -n refresh; }
 remove_app() { zypper -n remove desk-gate-tray; }
 "
 fi
-echo "check-packages: $checked package(s) have their checksum; $arch installed on Debian, Fedora and Arch"
+echo "check-packages: $checked package(s) have their checksum; $arch installed on each distribution above"
