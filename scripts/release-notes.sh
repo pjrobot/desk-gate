@@ -33,8 +33,8 @@ fi
 
 cat >> "$out" <<'NOTE'
 
-**Windows.** `desk-gate-windows-x86_64.msi` and `.exe` are not signed, and have never run
-on a real desktop. SmartScreen warns about them, and a machine with Smart App Control on
+**Windows.** `desk-gate-windows-x86_64.msi` and `.exe` are a preview and not signed.
+They have run on Windows 11 in a virtual machine, not on a physical one. SmartScreen warns about them, and a machine with Smart App Control on
 refuses them. [docs/windows.md](https://github.com/pjrobot/desk-gate/blob/main/docs/windows.md)
 says what has been run.
 NOTE

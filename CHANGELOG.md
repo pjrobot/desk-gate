@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0-rc.8 (unreleased)
+## 0.2.0-rc.8 (2026-12-28)
 
 - **The Windows program starts on a new Windows.** It needed `VCRUNTIME140.dll`, which comes
   with other software and not with Windows. Without it the program ended at once and said
