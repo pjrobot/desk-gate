@@ -114,6 +114,7 @@ pub fn serve(listener: &UnixListener, control: &Arc<Control>, wake: Arc<dyn Fn()
         }
         let peer = Peer {
             uid,
+            administrator: uid == 0,
             connection: next_connection.fetch_add(1, Ordering::Relaxed),
         };
         let control = Arc::clone(control);
@@ -197,6 +198,7 @@ pub fn serve(listener: &Listener, control: &Arc<Control>, wake: Arc<dyn Fn() + S
                     // desk changes.
                     let peer = Peer {
                         uid: who.uid(),
+                        administrator: who.administrator,
                         connection,
                     };
                     if !answer(&stream, &line, peer, &control, wake.as_ref()) {
@@ -278,6 +280,9 @@ pub struct Client {
 /// waits.
 const CLIENT_WAIT: Duration = Duration::from_secs(10);
 
+/// The settings, with every list full, fit in this.
+const MAX_ANSWER: u64 = 256 * 1024;
+
 impl Client {
     #[cfg(not(windows))]
     pub fn connect(run: &Path) -> std::io::Result<Self> {
@@ -304,11 +309,7 @@ impl Client {
         let mut stream: &Stream = self.reader.get_ref();
         stream.write_all(line.as_bytes())?;
         let mut answer = String::new();
-        if (&mut self.reader)
-            .take(MAX_LINE * 4)
-            .read_line(&mut answer)?
-            == 0
-        {
+        if (&mut self.reader).take(MAX_ANSWER).read_line(&mut answer)? == 0 {
             return Err(std::io::ErrorKind::UnexpectedEof.into());
         }
         serde_json::from_str(&answer).map_err(std::io::Error::other)

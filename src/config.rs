@@ -4,6 +4,7 @@
 //! without the prefix. Every one is optional. An unknown key is an error, so
 //! a misspelt setting is noticed, not silently ignored.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::Path;
@@ -88,11 +89,25 @@ impl Config {
     /// the bash version; one that exists but can't be read or parsed is an
     /// error, since guessing would gate nobody.
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
+        Ok(Self::load_layer(path)?.0)
+    }
+
+    /// As [`load`](Self::load), and which settings the file itself sets: the
+    /// rest are the defaults.
+    pub fn load_layer(path: &Path) -> Result<(Self, BTreeSet<String>), ConfigError> {
         match std::fs::read_to_string(path) {
             Ok(text) => {
-                Self::parse(&text).map_err(|e| ConfigError(format!("{}: {e}", path.display())))
+                let config = Self::parse(&text)
+                    .map_err(|e| ConfigError(format!("{}: {e}", path.display())))?;
+                let set = text
+                    .parse::<toml::Table>()
+                    .map(|table| table.into_iter().map(|(key, _)| key).collect())
+                    .map_err(|e| ConfigError(format!("{}: {}", path.display(), e.message())))?;
+                Ok((config, set))
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Ok((Self::default(), BTreeSet::new()))
+            }
             Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
                 Err(ConfigError(format!(
                     "{}: {e}: the daemon's user (desk-gate) must be able to read it: mode 0644, or group desk-gate and mode 0640",

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0-rc.9 (unreleased)
+
+- **`desk-gate config` shows and changes the settings while the daemon runs.** For example,
+  `desk-gate config add sources 192.0.2.20` gates one more client at once, with no restart.
+  The user at the desk may add clients and ports. Removing one, or changing a number, needs
+  `sudo` (on Windows, an elevated prompt). `desk-gate.toml` still comes first and is never
+  written to: what is changed this way is kept in `/var/lib/desk-gate/settings.toml`.
+- The socket takes four more requests, `settings`, `add`, `remove` and `set`, and the answer to
+  an idle report now says what counts as idle, so an agent follows a change to it.
+
 ## 0.2.0-rc.8 (2026-12-28)
 
 - **The Windows program starts on a new Windows.** It needed `VCRUNTIME140.dll`, which comes

@@ -7,6 +7,7 @@
 use std::fmt;
 use std::time::Duration;
 
+use crate::ruleset::Gate;
 use crate::session::DeskSession;
 
 #[cfg(target_os = "linux")]
@@ -50,6 +51,11 @@ pub trait Enforcer {
     /// Puts the enforcement in place from nothing, with the clients blocked.
     /// Called at start, and again if the enforcement is found to be gone.
     fn load_blocked(&mut self) -> Result<()>;
+
+    /// Describes another gate: other clients, ports or times. Nothing in
+    /// place changes until [`load_blocked`](Enforcer::load_blocked), which is
+    /// to be called next.
+    fn regate(&mut self, gate: Gate) -> Result<()>;
 
     /// Opens the gate, or keeps it open a little longer. Called on every tick
     /// while the verdict is allow.
@@ -133,6 +139,10 @@ mod tests {
     }
 
     impl Enforcer for Foreign {
+        fn regate(&mut self, _: Gate) -> Result<()> {
+            Ok(())
+        }
+
         fn load_blocked(&mut self) -> Result<()> {
             self.calls.push("load".to_string());
             if !self.loadable {

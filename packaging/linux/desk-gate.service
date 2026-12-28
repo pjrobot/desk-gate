@@ -36,6 +36,11 @@ RuntimeDirectory=desk-gate
 RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes
 
+# /var/lib/desk-gate: the settings changed with `desk-gate config`. The daemon
+# never writes to /etc.
+StateDirectory=desk-gate
+StateDirectoryMode=0755
+
 # The daemon loads the table, with the clients blocked, before it does
 # anything else.
 ExecStart=/usr/local/bin/desk-gate daemon

@@ -27,8 +27,6 @@ use crate::clock::LocalTime;
 use crate::clock::SystemZone;
 #[cfg(not(windows))]
 use crate::config;
-#[cfg(not(windows))]
-use crate::config::Config;
 use crate::control;
 #[cfg(not(windows))]
 use crate::control::Control;
@@ -51,12 +49,13 @@ use crate::platform::linux::nft::NftEnforcer;
 use crate::platform::linux::{ProcMeminfo, idle, notify, own_uid};
 #[cfg(not(windows))]
 use crate::platform::{Enforcer, GpuFaultProbe, MemoryProbe, close_or_reload};
-use crate::protocol::{Request, Response};
-#[cfg(not(windows))]
-use crate::ruleset::Gate;
+use crate::protocol::{self, List, Number, Origin, Request, Response};
 use crate::server::{self, Client};
 #[cfg(not(windows))]
 use crate::session;
+use crate::settings;
+#[cfg(not(windows))]
+use crate::settings::{Effective, Store};
 use crate::state::{NOT_RUNNING, State};
 
 #[cfg(windows)]
@@ -70,6 +69,55 @@ pub struct CommandHelp {
     pub summary: &'static str,
     pub detail: &'static str,
 }
+
+macro_rules! config_detail {
+    ($file:literal, $own:literal, $administrator:literal) => {
+        concat!(
+            "\
+Shows the settings and where each comes from, or asks the daemon to change
+one. A change is in force when the command returns, without a restart, and
+stays after one.
+
+  desk-gate config                          every setting
+  desk-gate config get idle_minutes         one, its value alone
+  desk-gate config add sources 192.0.2.20   gate one more client
+  desk-gate config add users ci-runner      gate a local user
+  desk-gate config add ports 8080           gate one more port
+  desk-gate config remove sources 192.0.2.20
+  desk-gate config set idle_minutes 20      or `default`
+
+LIST is sources, users or ports. The numbers that can be set are
+idle_minutes, drain_seconds, min_mem_available_mib and
+gpu_reset_cooldown_minutes. The user at the desk may add, as that only
+tightens the gate. Removing and setting need ",
+            $administrator,
+            ".
+A gated user may change nothing, and neither root nor the user at the desk
+can be gated.
+
+",
+            $file,
+            " comes first and is never written to:
+what it sets can't be changed or removed here, and what is added here is
+gated as well as what it lists. What is changed here is kept in
+",
+            $own,
+            ".
+With --json the settings are printed as one JSON object.
+"
+        )
+    };
+}
+const CONFIG_DETAIL: &str = config_detail!(
+    "/etc/desk-gate/desk-gate.toml",
+    "/var/lib/desk-gate/settings.toml",
+    "root (sudo)"
+);
+const CONFIG_DETAIL_WINDOWS: &str = config_detail!(
+    "C:\\ProgramData\\desk-gate\\desk-gate.toml",
+    "C:\\ProgramData\\desk-gate\\settings.toml",
+    "an elevated prompt"
+);
 
 /// Every command, in the order `desk-gate help` lists them. The shell
 /// completions are checked against this table.
@@ -163,6 +211,16 @@ user logged in at the desk, or root, may do it.
         },
     },
     CommandHelp {
+        name: "config",
+        args: "[get|add|remove|set] [NAME] [VALUE] [--json]",
+        summary: "show or change who is gated, on which ports, and when",
+        detail: if cfg!(windows) {
+            CONFIG_DETAIL_WINDOWS
+        } else {
+            CONFIG_DETAIL
+        },
+    },
+    CommandHelp {
         name: "daemon",
         args: "",
         summary: if cfg!(windows) {
@@ -187,7 +245,7 @@ desk-gate service install, then desk-gate service start.
 Loads the firewall table with the clients blocked, then decides on every
 change (a lock, an unlock, an idle report, a command) and every poll_seconds,
 and opens or shuts the gate. It reads /etc/desk-gate/desk-gate.toml once, at
-start: restart it after changing the file.
+start: restart it after changing the file, or use `desk-gate config`.
 
 Run it from desk-gate.service, not by hand: it needs CAP_NET_ADMIN and its
 own unprivileged user, and it refuses to run as root.
@@ -472,6 +530,19 @@ fn config_path() -> PathBuf {
     std::env::var_os("DESK_GATE_CONFIG").map_or_else(default, PathBuf::from)
 }
 
+/// Where the daemon keeps the settings changed through it. A runtime
+/// directory of a test's choosing holds this file too, so that no test meets
+/// the real one.
+fn settings_path() -> PathBuf {
+    #[cfg(not(windows))]
+    let default = || PathBuf::from("/var/lib/desk-gate");
+    #[cfg(windows)]
+    let default = crate::platform::windows::data_dir;
+    std::env::var_os("DESK_GATE_RUN")
+        .map_or_else(default, PathBuf::from)
+        .join(settings::FILE)
+}
+
 fn fail(message: impl std::fmt::Display) -> ExitCode {
     eprintln!("desk-gate: {message}");
     ExitCode::FAILURE
@@ -527,6 +598,7 @@ pub fn main(args: &[String]) -> ExitCode {
                 at_most(0)?;
                 steer(&Request::Auto)
             }
+            "config" => configure(command, rest),
             "daemon" => {
                 at_most(0)?;
                 daemon()
@@ -641,6 +713,16 @@ fn refusal(error: &str) -> String {
         control::NOT_THE_DESK => ": run it as the user logged in at the desk, or with sudo",
         #[cfg(not(windows))]
         control::GATED => ": use an account that is not in `users`, or sudo",
+        #[cfg(windows)]
+        control::NOT_AN_ADMINISTRATOR => ": run it from an elevated prompt",
+        #[cfg(windows)]
+        control::NOT_THE_DESK_TO_ADD => {
+            ": run it as the user logged in at the desk, or from an elevated prompt"
+        }
+        #[cfg(not(windows))]
+        control::NOT_AN_ADMINISTRATOR => ": run it with sudo",
+        #[cfg(not(windows))]
+        control::NOT_THE_DESK_TO_ADD => ": run it as the user logged in at the desk, or with sudo",
         control::NO_STATE => ": the daemon has only just started; try again in a moment",
         _ => "",
     };
@@ -775,32 +857,166 @@ fn steer(request: &Request) -> ExitCode {
     }
 }
 
-#[cfg(not(windows))]
-/// The configuration, the gate it describes, and the users it names that
-/// don't exist.
-fn gate() -> Result<(Config, Gate, Vec<String>), config::ConfigError> {
-    let config = Config::load(&config_path())?;
-    let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
-    let missing = config
-        .users
+/// `config`: what is asked of the daemon, and how the answer is shown.
+fn configure(command: &CommandHelp, args: &[String]) -> ExitCode {
+    let json = args.iter().any(|arg| arg == "--json");
+    let words: Vec<&str> = args
         .iter()
-        .filter(|user| config::resolve_uids(std::slice::from_ref(user), &passwd).is_empty())
-        .cloned()
+        .map(String::as_str)
+        .filter(|arg| *arg != "--json")
         .collect();
-    let gate = Gate {
-        ports: config.ports.clone(),
-        v4: config.sources_v4(),
-        v6: config.sources_v6(),
-        uids: config::resolve_uids(&config.users, &passwd),
-        open_ttl: config.open_ttl,
-        drain_seconds: config.drain_seconds,
+    if let Some(flag) = words.iter().find(|word| word.starts_with("--")) {
+        return misuse(command, format!("unexpected argument '{flag}'"));
+    }
+    let list = |name: &str| {
+        List::ALL
+            .into_iter()
+            .find(|list| list.name() == name)
+            .ok_or_else(|| {
+                misuse(
+                    command,
+                    format!("'{name}' is not a list: sources, users and ports are"),
+                )
+            })
     };
-    Ok((config, gate, missing))
+    let number = |name: &str| Number::ALL.into_iter().find(|number| number.name() == name);
+    let mut only = None;
+    let request = match words.as_slice() {
+        [] | ["get"] => Request::Settings,
+        ["get", name] => {
+            if number(name).is_none() && !List::ALL.iter().any(|list| list.name() == *name) {
+                return misuse(command, format!("no setting '{name}' can be shown"));
+            }
+            only = Some(*name);
+            Request::Settings
+        }
+        [verb @ ("add" | "remove"), name, value] => {
+            let list = match list(name) {
+                Ok(list) => list,
+                Err(code) => return code,
+            };
+            let value = (*value).to_string();
+            if *verb == "add" {
+                Request::Add { list, value }
+            } else {
+                Request::Remove { list, value }
+            }
+        }
+        ["set", name, value] => {
+            let Some(setting) = number(name) else {
+                return misuse(command, format!("'{name}' can't be set here"));
+            };
+            let value = match (*value, value.parse()) {
+                ("default", _) => None,
+                (_, Ok(value)) => Some(value),
+                _ => {
+                    return misuse(
+                        command,
+                        format!("'{value}' is neither a whole number nor 'default'"),
+                    );
+                }
+            };
+            Request::Set { setting, value }
+        }
+        ["get", _, extra, ..] | ["add" | "remove" | "set", _, _, extra, ..] => {
+            return misuse(command, format!("unexpected argument '{extra}'"));
+        }
+        ["add" | "remove", ..] => return misuse(command, "say which list, and what"),
+        ["set", ..] => return misuse(command, "say which setting, and its value"),
+        [other, ..] => return misuse(command, format!("unexpected argument '{other}'")),
+    };
+    let run = run_dir();
+    let mut client = match Client::connect(&run) {
+        Ok(client) => client,
+        Err(e) => return fail(unreachable(&run, &e)),
+    };
+    let response = match client.ask(&request) {
+        Ok(response) => response,
+        Err(e) => return fail(unanswered(&e)),
+    };
+    let settings = match response.settings {
+        Some(settings) if response.ok => settings,
+        _ => {
+            return fail(refusal(
+                response
+                    .error
+                    .as_deref()
+                    .unwrap_or("the daemon gave no answer"),
+            ));
+        }
+    };
+    if json {
+        // Plain values only: this cannot fail.
+        println!("{}", serde_json::to_string(&settings).unwrap_or_default());
+    } else if let Some(name) = only {
+        print!("{}", one_setting(&settings, name));
+    } else {
+        print!("{}", all_settings(&settings));
+    }
+    ExitCode::SUCCESS
+}
+
+/// The value alone, for scripts: a list has one entry to a line.
+fn one_setting(settings: &protocol::Settings, name: &str) -> String {
+    let mut text = String::new();
+    for list in List::ALL.into_iter().filter(|list| list.name() == name) {
+        for entry in settings.list(list) {
+            let _ = writeln!(text, "{}", entry.value);
+        }
+    }
+    for number in Number::ALL.into_iter().filter(|n| n.name() == name) {
+        let _ = writeln!(text, "{}", settings.number(number).value);
+    }
+    text
+}
+
+fn all_settings(settings: &protocol::Settings) -> String {
+    let mut text = String::new();
+    for list in List::ALL {
+        let entries: Vec<String> = settings
+            .list(list)
+            .iter()
+            .map(|entry| format!("{}{}", entry.value, if entry.managed { "*" } else { "" }))
+            .collect();
+        let entries = if entries.is_empty() {
+            "(none)".to_string()
+        } else {
+            entries.join(" ")
+        };
+        let _ = writeln!(text, "{:<27} {entries}", list.name());
+    }
+    for number in Number::ALL {
+        let value = settings.number(number);
+        let from = match value.from {
+            Origin::File => "*",
+            Origin::Default => " (default)",
+            Origin::Daemon => "",
+        };
+        let _ = writeln!(text, "{:<27} {}{from}", number.name(), value.value);
+    }
+    if text.contains('*') {
+        let _ = writeln!(text, "\n* set in {}: change it there", settings.file);
+    }
+    text
 }
 
 #[cfg(not(windows))]
-fn enforcer_drain() -> Duration {
-    Duration::from_secs(Config::load(&config_path()).map_or(0, |config| config.drain_seconds))
+/// The settings, from both files.
+fn store() -> Result<Store, config::ConfigError> {
+    Store::load(
+        config_path(),
+        settings_path(),
+        Box::new(|users| {
+            let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
+            let missing = users
+                .iter()
+                .filter(|user| config::resolve_uids(std::slice::from_ref(user), &passwd).is_empty())
+                .cloned()
+                .collect();
+            (config::resolve_uids(users, &passwd), missing)
+        }),
+        true,
+    )
 }
 
 #[cfg(not(windows))]
@@ -815,14 +1031,13 @@ fn firewall_hint(error: &crate::platform::BackendError) -> String {
 
 #[cfg(not(windows))]
 fn load() -> ExitCode {
-    enforce(|enforcer| enforcer.load_blocked())
+    enforce(|enforcer, _| enforcer.load_blocked())
 }
 
 #[cfg(not(windows))]
 fn close() -> ExitCode {
-    enforce(|enforcer| {
-        // What is left of a drain is not known here; give the full time.
-        let drain = enforcer_drain();
+    // What is left of a drain is not known here; give the full time.
+    enforce(|enforcer, drain| {
         close_or_reload(enforcer, drain, &|line| eprintln!("desk-gate: {line}"))
     })
 }
@@ -836,12 +1051,15 @@ fn open_idle(threshold: Duration) -> crate::platform::Result<Box<dyn IdleSource>
 #[cfg(not(windows))]
 /// `load` and `close`: one enforcement step, for the unit's `ExecStopPost`
 /// and for a person putting things right by hand.
-fn enforce(step: impl FnOnce(&mut NftEnforcer) -> crate::platform::Result<()>) -> ExitCode {
-    let gate = match gate() {
-        Ok((_, gate, _)) => gate,
+fn enforce(
+    step: impl FnOnce(&mut NftEnforcer, Duration) -> crate::platform::Result<()>,
+) -> ExitCode {
+    let gate = match store() {
+        Ok(store) => store.effective().gate,
         Err(e) => return fail(e),
     };
-    match NftEnforcer::new(gate).and_then(|mut enforcer| step(&mut enforcer)) {
+    let drain = Duration::from_secs(gate.drain_seconds);
+    match NftEnforcer::new(gate).and_then(|mut enforcer| step(&mut enforcer, drain)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => fail(firewall_hint(&e)),
     }
@@ -1008,10 +1226,16 @@ fn daemon() -> ExitCode {
     if let Err(refusal) = refuse_root(own_uid()) {
         return fail(refusal);
     }
-    let (config, gate, missing) = match gate() {
-        Ok(loaded) => loaded,
+    let store = match store() {
+        Ok(store) => store,
         Err(e) => return fail(e),
     };
+    let Effective {
+        config,
+        gate,
+        gated,
+        missing,
+    } = store.effective();
     for user in missing {
         say(&format!(
             "warning: user '{user}' does not exist; not gated until desk-gate is restarted"
@@ -1039,7 +1263,7 @@ fn daemon() -> ExitCode {
     let control = Arc::new(Control::new(
         run.clone(),
         config.idle_minutes.saturating_mul(60),
-        gate.uids.clone(),
+        gated,
     ));
     let enforcer = match NftEnforcer::new(gate) {
         Ok(enforcer) => enforcer,
@@ -1063,7 +1287,8 @@ fn daemon() -> ExitCode {
         Arc::clone(&control),
         Box::new(SystemZone::new()),
         Box::new(say),
-    );
+    )
+    .with_store(store);
 
     // The table goes in, blocked, before anything can ask for anything.
     if let Err(e) = daemon.start() {
@@ -1229,7 +1454,7 @@ fn run_agent(stay: bool) -> ExitCode {
             threshold.as_secs() / 60,
             source.name()
         );
-        match agent::report(source.as_mut(), &mut ask, &mut |line| {
+        match agent::report(source.as_mut(), threshold, &mut ask, &mut |line| {
             println!("desk-gate agent: {line}")
         }) {
             Ended::Daemon(e) if !stay => {
@@ -1240,6 +1465,9 @@ fn run_agent(stay: bool) -> ExitCode {
                 std::thread::sleep(Duration::from_secs(5));
             }
             Ended::Source(e) => return fail(format!("agent: {e}")),
+            Ended::Threshold => {
+                println!("desk-gate agent: what counts as idle has changed; starting over");
+            }
         }
     }
 }
@@ -1259,11 +1487,21 @@ fn probe(command: &CommandHelp, idle_seconds: Option<&String>) -> ExitCode {
         None => None,
     };
     let time = SystemZone::new();
-    match gate() {
-        Ok((config, gate, missing)) => {
+    let effective = store().map(|store| store.effective());
+    let cooldown = effective.as_ref().map_or(1800, |effective| {
+        effective.config.limits().gpu_cooldown_seconds
+    });
+    match effective {
+        Ok(Effective {
+            config,
+            gate,
+            missing,
+            ..
+        }) => {
             println!(
-                "config: {} (clients: {})",
+                "config: {} and {} (clients: {})",
                 config_path().display(),
+                settings_path().display(),
                 config.clients()
             );
             println!("gated uids: {:?}; users not found: {missing:?}", gate.uids);
@@ -1292,7 +1530,6 @@ fn probe(command: &CommandHelp, idle_seconds: Option<&String>) -> ExitCode {
         }
         Err(e) => println!("sessions: unreadable ({e})"),
     }
-    let cooldown = Config::load(&config_path()).map_or(1800, |c| c.limits().gpu_cooldown_seconds);
     match KernelLog::new(cooldown, Arc::new(|| ())).last_fault() {
         Ok(Some(at)) => println!(
             "kernel log: readable; last amdgpu fault at {}",

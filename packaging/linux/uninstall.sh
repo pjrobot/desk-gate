@@ -1,7 +1,7 @@
 #!/bin/sh
 # Remove what install.sh installed, under the same PREFIX and DESTDIR. It
-# leaves /etc/desk-gate (your config) and the desk-gate user, and it stops
-# nothing: while desk-gate.service is running it refuses, and says what to
+# leaves /etc/desk-gate (your config), /var/lib/desk-gate (what was changed
+# with `desk-gate config`) and the desk-gate user, and it stops nothing: while desk-gate.service is running it refuses, and says what to
 # run first.
 #
 #   sudo ./uninstall.sh
@@ -41,7 +41,8 @@ done
 
 cat <<NEXT
 Removed desk-gate's program, units, sysusers entry, completions and docs.
-Left in place: $etc/desk-gate (your config) and the desk-gate user.
+Left in place: $etc/desk-gate (your config), /var/lib/desk-gate (what was
+changed with desk-gate config) and the desk-gate user.
 
 To finish (sudo where shown):
 
@@ -50,4 +51,5 @@ To finish (sudo where shown):
   sudo nft delete table inet desk_gate       # if the firewall table is still loaded
   sudo userdel desk-gate                     # optional: the daemon's user
   sudo rm -r $etc/desk-gate                  # optional: your config
+  sudo rm -rf /var/lib/desk-gate             # optional: what desk-gate config changed
 NEXT

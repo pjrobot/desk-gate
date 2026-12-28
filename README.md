@@ -128,6 +128,8 @@ gh attestation verify "desk-gate-linux-$arch.tar.gz" --repo pjrobot/desk-gate
 ## Configure
 
 `/etc/desk-gate/desk-gate.toml` is read when the daemon starts: restart it after a change.
+`desk-gate config` changes the clients, the ports and the main numbers without a restart
+(`desk-gate help config`); what the file sets comes first.
 [`desk-gate.toml.example`](desk-gate.toml.example) has every setting with its default.
 Usually two matter:
 

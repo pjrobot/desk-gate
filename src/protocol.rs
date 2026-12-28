@@ -30,6 +30,131 @@ pub enum Request {
     /// An agent's report. It is repeated while it holds: a report the daemon
     /// has not heard again for a while stops counting.
     Idle { idle: bool },
+    /// The settings a person can change, and where each comes from.
+    Settings,
+    /// Gate one more client, or gate one more port. The one change that needs
+    /// no administrator: it can only tighten the gate.
+    Add { list: List, value: String },
+    /// Take one out again. Administrators only.
+    Remove { list: List, value: String },
+    /// Change a number; without `value`, back to the default. Administrators
+    /// only.
+    Set {
+        setting: Number,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<u64>,
+    },
+}
+
+/// The settings that are lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum List {
+    Sources,
+    Users,
+    Ports,
+}
+
+impl List {
+    pub const ALL: [Self; 3] = [Self::Sources, Self::Users, Self::Ports];
+
+    /// Its name in `desk-gate.toml`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Sources => "sources",
+            Self::Users => "users",
+            Self::Ports => "ports",
+        }
+    }
+}
+
+/// The settings that are one number and can be changed while the daemon
+/// runs. The others are tuning, and only `desk-gate.toml` has them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Number {
+    IdleMinutes,
+    DrainSeconds,
+    MinMemAvailableMib,
+    GpuResetCooldownMinutes,
+}
+
+impl Number {
+    pub const ALL: [Self; 4] = [
+        Self::IdleMinutes,
+        Self::DrainSeconds,
+        Self::MinMemAvailableMib,
+        Self::GpuResetCooldownMinutes,
+    ];
+
+    /// Its name in `desk-gate.toml`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::IdleMinutes => "idle_minutes",
+            Self::DrainSeconds => "drain_seconds",
+            Self::MinMemAvailableMib => "min_mem_available_mib",
+            Self::GpuResetCooldownMinutes => "gpu_reset_cooldown_minutes",
+        }
+    }
+}
+
+/// The settings in force, as `settings` and every change answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Settings {
+    /// The administrator's file, whose values can't be changed here.
+    pub file: String,
+    pub sources: Vec<Entry>,
+    pub users: Vec<Entry>,
+    pub ports: Vec<Entry>,
+    pub idle_minutes: Value,
+    pub drain_seconds: Value,
+    pub min_mem_available_mib: Value,
+    pub gpu_reset_cooldown_minutes: Value,
+}
+
+impl Settings {
+    pub fn list(&self, list: List) -> &[Entry] {
+        match list {
+            List::Sources => &self.sources,
+            List::Users => &self.users,
+            List::Ports => &self.ports,
+        }
+    }
+
+    pub fn number(&self, number: Number) -> Value {
+        match number {
+            Number::IdleMinutes => self.idle_minutes,
+            Number::DrainSeconds => self.drain_seconds,
+            Number::MinMemAvailableMib => self.min_mem_available_mib,
+            Number::GpuResetCooldownMinutes => self.gpu_reset_cooldown_minutes,
+        }
+    }
+}
+
+/// One entry of a list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    pub value: String,
+    /// It is in the administrator's file, and can only be removed there.
+    pub managed: bool,
+}
+
+/// One number, and what set it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Value {
+    pub value: u64,
+    pub from: Origin,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    /// Nothing set it.
+    Default,
+    /// The administrator's file, which always wins.
+    File,
+    /// `desk-gate config`, or an app.
+    Daemon,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -39,7 +164,11 @@ pub struct Response {
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<Status>,
-    /// Answer to `hello`: how long without input counts as idle.
+    /// Answer to `settings`, and to each change that was made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<Settings>,
+    /// Answer to `hello` and to `idle`: how long without input counts as
+    /// idle. An agent that watches for another length should start over.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idle_seconds: Option<u64>,
     /// Answer to `hello`: the daemon's version, so that an agent left running
