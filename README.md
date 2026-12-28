@@ -27,7 +27,7 @@ Everyone else (your own apps, a reverse proxy, the rest of the LAN) is never aff
 
 Clients need no change: they see a refused connection, the same as when the machine is
 off. desk-gate is one static binary and two systemd units, for Linux. A [Windows
-version](docs/windows.md) is a preview, unsigned and not yet run on a real desktop. macOS
+version](docs/windows.md) is a preview, unsigned, and run so far only in CI and in a virtual machine. macOS
 is planned.
 
 ## How it works

@@ -83,7 +83,11 @@ desktop on it (minutes); later runs start from that image, kept in `~/.cache/des
 A failed run keeps its logs and a screenshot there. `machine.py` is QEMU, `scenarios.py` is
 the list every guest must pass. `linux.py` is what the Linux guests share, with the parts
 for GNOME, Plasma and each package manager, and `ubuntu.py`, `debian.py`, `fedora.py` and
-`arch.py` say which of those a guest is and how its image is made. Change `scenarios.py`
+`arch.py` say which of those a guest is and how its image is made. `windows.py` is Windows 11,
+which is installed from Microsoft's ISO: download it and give it with `--iso` the first time,
+which takes about 15 minutes and 15 GB. It is installed without a product key, and needs
+`swtpm` and the UEFI firmware in `/usr/share/edk2/x64`. Its packages are the `.msi` files the
+mirror's CI makes (`gh run download`, artifact `desk-gate-windows-x86_64-msi`). Change `scenarios.py`
 for what a release must do, and the others only for how a system does it. The images are
 as old as the day they were built: `--rebuild` makes one from today's packages.
 
@@ -138,7 +142,7 @@ Use it to check a desktop or distribution before claiming it in the README or in
 
 ## Windows
 
-Not released, and never run on a real desktop. `src/platform/windows/` has the backends,
+Not released, and run on a desktop only in a virtual machine (`mise run test-vm windows`). `src/platform/windows/` has the backends,
 each small enough to read: `wfp.rs` (the `Enforcer`, as Windows Filtering Platform filters;
 its head says how the gate fails closed), `sessions.rs`, `idle.rs`, `tcp.rs`, `pipe.rs` (the
 named pipe that stands where the socket does), `identity.rs` (accounts as the numbers the
@@ -249,7 +253,8 @@ publishes nothing.
    follows), and turn `(unreleased)` in `CHANGELOG.md` into the date. Check the README's
    requirements table and `docs/compatibility.md` still say only what has been run. Run
    `mise run dist x86_64`, then `mise run test-vm GUEST --previous <directory with the last
-   release's packages>` for `ubuntu`, `debian`, `fedora` and `arch`. They can run side by side.
+   release's packages>` for `ubuntu`, `debian`, `fedora` and `arch`, and for `windows` with
+   `--package <the .msi from CI>`. They can run side by side.
 2. Merge, then tag the merge commit `v<version>` on Forgejo and push the tag.
 3. The push mirror carries the tag to GitHub. The workflow stops unless the tag equals
    the crate version and the changelog has a dated section for it. It then runs `check`,

@@ -70,6 +70,15 @@ jobs:
           if ($info.ProductName -ne 'desk-gate') { throw "ProductName is '$($info.ProductName)'" }
           if ($info.ProductVersion -ne $want) { throw "ProductVersion is '$($info.ProductVersion)', not $want" }
 
+      # The runner has Visual Studio's runtime and a new Windows has not, so only
+      # the list of what the program loads shows that it would not start there.
+      - name: The binary needs nothing that Windows does not have
+        shell: pwsh
+        run: |
+          $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes('target/release/desk-gate.exe'))
+          $found = [regex]::Matches($text, '(?i)(vcruntime|msvcp|api-ms-win-crt)[\w-]*\.dll').Value | Sort-Object -Unique
+          if ($found) { throw "it loads $($found -join ', ')" }
+
       - name: Keep the binary
         uses: actions/upload-artifact@v7
         with:

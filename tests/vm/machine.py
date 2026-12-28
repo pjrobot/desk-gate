@@ -63,7 +63,8 @@ class Held:
 
 
 class Machine:
-    def __init__(self, disk, work, key, user, extra=(), show=False, memory="6G", cpus=4):
+    def __init__(self, disk, work, key, user, extra=(), show=False, memory="6G", cpus=4,
+                 disk_device="virtio-blk-pci", network_device="virtio-net-pci", display_device="virtio-vga", cpu="host"):
         self.work, self.key, self.user = work, key, user
         self.ssh_port, self.gated_port, self.ungated_port = free_port(), free_port(), free_port()
         self.serial = os.path.join(work, "serial.log")
@@ -71,18 +72,21 @@ class Machine:
         self.qmp = None
         forward = "hostfwd=tcp:127.0.0.1:{}-:{}".format
         argv = [
-            "qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host",
+            "qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", cpu,
             "-m", memory, "-smp", str(cpus),
-            "-drive", f"file={disk},if=virtio,format=qcow2,discard=unmap,cache=unsafe",
+            "-drive", f"file={disk},if=none,id=disk,format=qcow2,discard=unmap,cache=unsafe",
+            "-device", f"{disk_device},drive=disk,bootindex=1",
             "-netdev", f"user,id=gated,net=10.0.2.0/24,{forward(self.gated_port, PORT)}",
-            "-device", f"virtio-net-pci,netdev=gated,mac={MACS[0]}",
+            "-device", f"{network_device},netdev=gated,mac={MACS[0]}",
             "-netdev", f"user,id=other,net=10.0.3.0/24,{forward(self.ungated_port, PORT)},{forward(self.ssh_port, 22)}",
-            "-device", f"virtio-net-pci,netdev=other,mac={MACS[1]}",
-            "-device", "virtio-vga", "-device", "virtio-rng-pci",
+            "-device", f"{network_device},netdev=other,mac={MACS[1]}",
+            "-device", display_device, "-device", "virtio-rng-pci",
             "-device", "qemu-xhci", "-device", "usb-kbd", "-device", "usb-tablet",
             "-display", "gtk" if show else "none",
             "-serial", f"file:{self.serial}",
             "-qmp", f"unix:{self.qmp_path},server=on,wait=off",
+            # A second one, for a look from outside while a run is going on.
+            "-qmp", f"unix:{os.path.join(work, 'watch')},server=on,wait=off",
             *extra,
         ]
         self.log = open(os.path.join(work, "qemu.log"), "w")
@@ -123,24 +127,32 @@ class Machine:
         for letter in letters:
             self.press(letter)
 
+    def click(self, x, y):
+        """Clicks at a place on the screen, given as fractions of its size."""
+        move = [{"type": "abs", "data": {"axis": axis, "value": round(at * 0x7FFF)}} for axis, at in (("x", x), ("y", y))]
+        self.command("input-send-event", events=move)
+        for down in (True, False):
+            time.sleep(0.15)
+            self.command("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": down}}])
+
     def screenshot(self, path):
         self.command("screendump", filename=path, format="png")
 
     # --- SSH ---------------------------------------------------------------
 
-    def ssh_argv(self, command=None):
+    def ssh_argv(self, command=None, user=None):
         argv = [
             "ssh", "-F", "none", "-i", self.key, "-p", str(self.ssh_port),
             "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
             "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
-            f"{self.user}@127.0.0.1",
+            f"{user or self.user}@127.0.0.1",
         ]
         return argv + ([command] if command else [])
 
-    def try_run(self, command, timeout=60):
+    def try_run(self, command, timeout=60, user=None):
         """Runs a shell command in the guest and returns the finished process."""
         try:
-            return subprocess.run(self.ssh_argv(command), capture_output=True, text=True,
+            return subprocess.run(self.ssh_argv(command, user), capture_output=True, text=True, errors="replace",
                                   stdin=subprocess.DEVNULL, timeout=timeout)
         except subprocess.TimeoutExpired:
             return subprocess.CompletedProcess(command, 255, "", f"no answer in {timeout} s")
@@ -160,7 +172,7 @@ class Machine:
         def up():
             if self.process.poll() is not None:
                 raise GuestError(f"QEMU ended: see {self.log.name}")
-            return self.try_run("true", timeout=10).returncode == 0
+            return self.try_run("exit 0", timeout=10).returncode == 0
 
         if not wait_until(up, seconds, every=1):
             raise GuestError(f"no SSH after {seconds} s: see {self.serial}")
