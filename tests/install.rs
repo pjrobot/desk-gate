@@ -379,59 +379,11 @@ fn prefix_moves_the_program_and_the_units_follow() {
 }
 
 #[test]
-fn an_old_config_is_migrated_with_its_mode_and_left_in_place() {
-    let stage = Stage::new();
-    let conf = stage.root().join("etc/desk-gate/desk-gate.conf");
-    std::fs::create_dir_all(conf.parent().unwrap()).unwrap();
-    let text = "DESK_GATE_SOURCES=\"192.0.2.10\"\nDESK_GATE_USERS=\"ci-runner\"\n";
-    std::fs::write(&conf, text).unwrap();
-    std::fs::set_permissions(&conf, std::fs::Permissions::from_mode(0o640)).unwrap();
-    let output = stage.task("install", &[]);
-    assert!(output.status.success(), "{}", out(&output));
-    assert!(out(&output).contains("migrated from"));
-    let toml = stage.read("etc/desk-gate/desk-gate.toml");
-    assert!(
-        toml.contains("sources = [\"192.0.2.10\"]\nusers = [\"ci-runner\"]\n"),
-        "{toml}"
-    );
-    let files = stage.files();
-    assert!(files.contains(&("etc/desk-gate/desk-gate.toml".to_string(), 0o640)));
-    assert!(files.contains(&("etc/desk-gate/desk-gate.conf".to_string(), 0o640)));
-    assert_eq!(stage.read("etc/desk-gate/desk-gate.conf"), text);
-}
-
-#[test]
-fn an_old_config_that_cannot_be_migrated_fails_the_install_and_writes_no_config() {
-    let stage = Stage::new();
-    let conf = stage.root().join("etc/desk-gate/desk-gate.conf");
-    std::fs::create_dir_all(conf.parent().unwrap()).unwrap();
-    std::fs::write(&conf, "DESK_GATE_SOURCES=\"$(hostname -i)\"\n").unwrap();
-    let output = stage.task("install", &[]);
-    assert!(!output.status.success());
-    let said = out(&output);
-    assert!(said.contains("line 1: "), "{said}");
-    // It says what is and is not done, and how to finish.
-    assert!(
-        said.contains("everything but the config is installed"),
-        "{said}"
-    );
-    assert!(said.contains("desk-gate migrate-config"), "{said}");
-    assert!(!stage.root().join("etc/desk-gate/desk-gate.toml").exists());
-    assert!(stage.root().join("usr/local/bin/desk-gate").exists());
-}
-
-#[test]
 fn an_existing_config_is_kept_on_reinstall() {
     let stage = Stage::new();
     assert!(stage.task("install", &[]).status.success());
     let config = stage.root().join("etc/desk-gate/desk-gate.toml");
     std::fs::write(&config, "open_ttl = 90\n").unwrap();
-    // Even with an old config beside it now.
-    std::fs::write(
-        stage.root().join("etc/desk-gate/desk-gate.conf"),
-        "DESK_GATE_OPEN_TTL=45\n",
-    )
-    .unwrap();
     let output = stage.task("install", &[]);
     assert!(output.status.success(), "{}", out(&output));
     assert_eq!(std::fs::read_to_string(&config).unwrap(), "open_ttl = 90\n");
@@ -461,132 +413,11 @@ fn it_prints_each_step_it_left_to_the_person() {
     ] {
         assert!(said.contains(line), "missing {line:?} in:\n{said}");
     }
-    // A new install is told nothing about upgrading.
-    assert!(!said.contains("Upgrading from desk-gate 0.1"), "{said}");
-    assert!(!said.contains("desk-gate-rs"), "{said}");
-}
-
-#[test]
-fn over_a_0_1_install_it_replaces_the_script_and_unit_and_points_at_the_user_drop_in() {
-    let stage = Stage::new();
-    let root = stage.root();
-    let dropin = root.join("etc/systemd/system/desk-gate.service.d/override.conf");
-    let other = root.join("etc/systemd/system/desk-gate.service.d/limits.conf");
-    for dir in [
-        "usr/local/bin",
-        "etc/systemd/system/desk-gate.service.d",
-        "etc/desk-gate",
-    ] {
-        std::fs::create_dir_all(root.join(dir)).unwrap();
-    }
-    std::fs::write(
-        root.join("usr/local/bin/desk-gate"),
-        "#!/usr/bin/env bash\n",
-    )
-    .unwrap();
-    std::fs::write(
-        root.join("etc/systemd/system/desk-gate.service"),
-        "[Service]\nExecStart=/usr/local/bin/desk-gate watch\n",
-    )
-    .unwrap();
-    std::fs::write(&dropin, "[Service]\nUser=someone\n").unwrap();
-    std::fs::write(&other, "[Service]\nMemoryMax=1G\n").unwrap();
-    std::fs::write(
-        root.join("etc/desk-gate/desk-gate.conf"),
-        "DESK_GATE_SOURCES=\"192.0.2.10\"\n",
-    )
-    .unwrap();
-
-    let output = stage.task("install", &[]);
-    assert!(output.status.success(), "{}", out(&output));
-    let said = out(&output);
-    assert!(said.contains("Upgrading from desk-gate 0.1"), "{said}");
-    assert!(
-        said.contains(&format!("sudo rm {}", dropin.display())),
-        "{said}"
-    );
-    assert!(!said.contains("limits.conf"), "{said}");
-    assert!(said.contains("sudo systemctl restart desk-gate"), "{said}");
-
-    // The program and the unit are the new ones; the config came across.
-    let ran = Command::new(root.join("usr/local/bin/desk-gate"))
-        .arg("--version")
-        .output()
-        .unwrap();
-    assert_eq!(String::from_utf8_lossy(&ran.stdout).trim_end(), version());
-    assert!(
-        stage
-            .read("etc/systemd/system/desk-gate.service")
-            .contains("\nUser=desk-gate\n")
-    );
-    assert!(
-        stage
-            .read("etc/desk-gate/desk-gate.toml")
-            .contains("sources = [\"192.0.2.10\"]")
-    );
-    // Removing a drop-in is left to the person: both are as they were.
-    assert_eq!(
-        std::fs::read_to_string(&dropin).unwrap(),
-        "[Service]\nUser=someone\n"
-    );
-    assert!(other.exists());
-    assert_eq!(stage.called(), "");
-}
-
-#[test]
-fn over_a_trial_install_it_says_how_to_remove_the_trial_and_removes_nothing() {
-    let stage = Stage::new();
-    let root = stage.root();
-    for dir in [
-        "usr/local/bin",
-        "etc/systemd/system/desk-gate-rs.service.d",
-        "etc/systemd/user",
-    ] {
-        std::fs::create_dir_all(root.join(dir)).unwrap();
-    }
-    let trial = [
-        "usr/local/bin/desk-gate-rs",
-        "etc/systemd/system/desk-gate-rs.service",
-        "etc/systemd/system/desk-gate-rs.service.d/coexist.conf",
-        "etc/systemd/user/desk-gate-rs-agent.service",
-    ];
-    for file in trial {
-        std::fs::write(root.join(file), "trial\n").unwrap();
-    }
-    let output = stage.task("install", &[]);
-    assert!(output.status.success(), "{}", out(&output));
-    let said = out(&output);
-    assert!(
-        said.contains("sudo systemctl stop desk-gate-rs\n"),
-        "{said}"
-    );
-    let removal = said
-        .lines()
-        .find(|line| line.trim_start().starts_with("sudo rm -r "))
-        .expect(&said);
-    for path in [
-        "usr/local/bin/desk-gate-rs",
-        "etc/systemd/system/desk-gate-rs.service",
-        "etc/systemd/system/desk-gate-rs.service.d",
-        "etc/systemd/user/desk-gate-rs-agent.service",
-    ] {
-        let path = root.join(path).display().to_string();
-        assert!(removal.split(' ').any(|word| word == path), "{removal}");
-    }
-    for file in trial {
-        assert_eq!(stage.read(file), "trial\n");
-    }
 }
 
 #[test]
 fn uninstall_removes_what_install_put_there_and_keeps_the_config() {
     let stage = Stage::new();
-    std::fs::create_dir_all(stage.root().join("etc/desk-gate")).unwrap();
-    std::fs::write(
-        stage.root().join("etc/desk-gate/desk-gate.conf"),
-        "DESK_GATE_OPEN_TTL=45\n",
-    )
-    .unwrap();
     // Someone else's completion, in a directory desk-gate also uses.
     let theirs = "usr/local/share/zsh/site-functions/_other";
     std::fs::create_dir_all(stage.root().join(theirs).parent().unwrap()).unwrap();
@@ -596,14 +427,7 @@ fn uninstall_removes_what_install_put_there_and_keeps_the_config() {
     let output = stage.task("uninstall", &[]);
     assert!(output.status.success(), "{}", out(&output));
     let left: Vec<String> = stage.files().into_iter().map(|(path, _)| path).collect();
-    assert_eq!(
-        left,
-        [
-            "etc/desk-gate/desk-gate.conf",
-            "etc/desk-gate/desk-gate.toml",
-            theirs
-        ]
-    );
+    assert_eq!(left, ["etc/desk-gate/desk-gate.toml", theirs]);
     assert!(!stage.root().join("usr/local/share/doc/desk-gate").exists());
     assert!(
         !stage

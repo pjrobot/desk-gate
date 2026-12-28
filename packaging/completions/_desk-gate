@@ -14,7 +14,6 @@ _desk-gate() {
         'load:(re)load the firewall table, with the clients blocked'
         'close:shut the gate now'
         'probe:show what desk-gate can read on this machine'
-        "migrate-config:write desk-gate 0.1's desk-gate.conf as desk-gate.toml"
         'completions:print the completion script for a shell'
         'help:the list of commands, or one command in full'
         'version:print the version'
@@ -31,13 +30,6 @@ _desk-gate() {
             ;;
         allow | block)
             _values 'duration' 30min 1hour 2hours 4hours 8hours
-            ;;
-        migrate-config)
-            _arguments \
-                '--from[the old desk-gate.conf]:file:_files' \
-                '--to[the new desk-gate.toml, or - to print it]:file:_files' \
-                '--force[replace an existing file]' \
-                '--help[show help]'
             ;;
         completions)
             _values 'shell' bash zsh fish

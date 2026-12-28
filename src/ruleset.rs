@@ -162,9 +162,8 @@ fn set_flag(batch: &mut String, set: &str, seconds: u64) {
 
 #[cfg(test)]
 mod tests {
-    //! The cases of the bash version's `test/load.bats`, against the rendered
-    //! text. Whether nft accepts the text, and what the rules do to packets,
-    //! is checked in a network namespace by `test/netns/run`.
+    //! The rendered text. Whether nft accepts the text, and what the rules do to packets,
+    //! is checked in a network namespace by `tests/netns/run`.
 
     use super::*;
 

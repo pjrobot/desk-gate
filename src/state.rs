@@ -2,7 +2,7 @@
 //!
 //! `/run/desk-gate/state` is one line, `<allowed|blocked> <since> <reason>`,
 //! and is an interface: other tools read it. Its format and its reason
-//! strings are the bash version's, unchanged.
+//! strings do not change without a word in the changelog.
 
 use crate::clock::LocalTime;
 use crate::decide::Verdict;
@@ -52,9 +52,9 @@ impl State {
 /// What the state file says once the daemon has stopped.
 pub const STOPPED: &str = "watcher stopped";
 
-/// What `status` prints when the daemon can't be reached. On Linux it is
-/// 0.1's line, to the letter. Windows has had no 0.1 and has no `nft`, so
-/// there the hint is its own; the line up to the bracket is the same.
+/// What `status` prints when the daemon can't be reached. Other
+/// tools read it. Windows has no `nft`, so there the hint is its own; the
+/// line up to the bracket is the same.
 #[cfg(not(windows))]
 pub const NOT_RUNNING: &str = "desk-gate: watcher not running; clients blocked (if the table is loaded: sudo nft list table inet desk_gate)";
 #[cfg(windows)]
@@ -65,8 +65,6 @@ pub const NOT_RUNNING: &str =
 mod tests {
     use super::*;
     use crate::clock::Utc;
-
-    // cli.bats: "the state file is '<allowed|blocked> <since> <reason>'".
     #[test]
     fn the_state_line_is_verdict_since_reason() {
         let state = State {
@@ -77,8 +75,6 @@ mod tests {
         assert_eq!(state.line(), "blocked 1797844320 session 2 in use");
         assert_eq!(State::parse(&state.line()), Some(state));
     }
-
-    // cli.bats: "an allow override reads 'allowed <since> override' in the state file".
     #[test]
     fn an_allow_override_reads_allowed_since_override() {
         let state = State {
@@ -88,8 +84,6 @@ mod tests {
         };
         assert_eq!(state.line(), "allowed 7 override");
     }
-
-    // cli.bats: "status reads the state file".
     #[test]
     fn the_status_line_names_the_clients() {
         let state = State::parse("blocked 1797844320 session 2 in use\n").unwrap();

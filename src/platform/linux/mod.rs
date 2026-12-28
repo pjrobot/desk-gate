@@ -21,7 +21,7 @@ pub struct ProcMeminfo {
 
 impl ProcMeminfo {
     pub fn new() -> Self {
-        // DESK_GATE_MEMINFO is for tests only, as in the bash version.
+        // DESK_GATE_MEMINFO is for tests only.
         let path = std::env::var_os("DESK_GATE_MEMINFO")
             .map_or_else(|| PathBuf::from("/proc/meminfo"), PathBuf::from);
         Self { path }
@@ -57,8 +57,6 @@ pub fn own_uid() -> u32 {
 mod tests {
     use super::*;
     use crate::control::tests::RunDir;
-
-    // decide.bats: "unreadable memory fails closed": the read itself is the
     // error the decision blocks on.
     #[test]
     fn meminfo_that_is_missing_or_lacks_the_line_is_an_error() {
