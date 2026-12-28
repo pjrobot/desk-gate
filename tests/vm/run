@@ -21,11 +21,13 @@ import time
 import arch
 import debian
 import fedora
-import machine
 import scenarios
 import ubuntu
+import windows
+from machine import GuestError
 
-GUESTS = {"ubuntu": ubuntu.Guest, "debian": debian.Guest, "fedora": fedora.Guest, "arch": arch.Guest}
+GUESTS = {"ubuntu": ubuntu.Guest, "debian": debian.Guest, "fedora": fedora.Guest, "arch": arch.Guest,
+          "windows": windows.Guest}
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
@@ -38,6 +40,7 @@ def main():
     parser.add_argument("--keep", action="store_true", help="at the end, leave the guest up until Enter is pressed")
     parser.add_argument("--build-only", action="store_true", help="build the guest's image and stop")
     parser.add_argument("--rebuild", action="store_true", help="make the guest's image again, from today's packages")
+    parser.add_argument("--iso", help="windows only, to build its image: Microsoft's Windows 11 ISO")
     args = parser.parse_args()
     kind = GUESTS[args.guest]
 
@@ -48,6 +51,8 @@ def main():
             sys.exit(f"vm: {program} is not installed")
     package, previous = (path and (os.path.join(path, kind.package) if os.path.isdir(path) else path)
                          for path in (args.package or os.path.join(ROOT, "target/dist"), args.previous))
+    if args.iso and not os.path.isfile(args.iso):
+        sys.exit(f"vm: {args.iso} is not there")
     if not args.build_only:
         for path in filter(None, (package, previous)):
             if not os.path.isfile(path):
@@ -66,14 +71,14 @@ def main():
     vm = None
     failures = ["the run did not finish"]
     try:
-        base = kind.build(cache, work, key, args.show, args.rebuild)
+        base = kind.build(cache, work, key, args.show, args.rebuild, args.iso)
         if args.build_only:
             failures = []
             print(base)
             return 0
         disk = os.path.join(work, "disk.qcow2")
         subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", base, disk], check=True)
-        vm = machine.Machine(disk, work, key, kind.user, show=args.show)
+        vm = kind.machine(disk, work, key, args.show)
         guest = kind(vm)
         vm.wait_for_ssh()
         guest.wait_for_desktop()
@@ -82,7 +87,7 @@ def main():
         # At the end: some guests get nftables only with the package.
         print(f"\nrun with {guest.versions()}", flush=True)
         print(f"\n{len(failures)} failed" if failures else "\nall passed", flush=True)
-    except machine.GuestError as error:
+    except GuestError as error:
         print(f"vm: {error}", file=sys.stderr)
     finally:
         if vm:
@@ -92,7 +97,7 @@ def main():
                     time.sleep(1)
                     vm.screenshot(os.path.join(work, "screen.png"))
                     kind(vm).save_logs(work)
-                except (machine.GuestError, OSError) as error:
+                except (GuestError, OSError) as error:
                     print(f"vm: not every log was saved: {error}", file=sys.stderr)
             if args.keep and vm.process.poll() is None:
                 input("The guest is up: " + shlex.join(vm.ssh_argv()) + "\nPress Enter to throw it away. ")

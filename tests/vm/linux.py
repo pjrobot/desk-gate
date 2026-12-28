@@ -68,9 +68,15 @@ class Guest:
     setup = ""  # shell, run once as root to turn the cloud image into a desktop
     firewall_check = None  # shell that succeeds while the distribution's firewall is on
     user = USER
+    gates_accounts = True
+    shuts_when_frozen = True  # the allow is the kernel's, and runs out by itself
 
     def __init__(self, vm):
         self.vm = vm
+
+    @staticmethod
+    def machine(disk, work, key, show):
+        return machine.Machine(disk, work, key, USER, show=show)
 
     # --- the image ---
 
@@ -133,7 +139,7 @@ power_state: {mode: poweroff, timeout: 60}
         return path
 
     @classmethod
-    def build(cls, cache, work, key, show, rebuild=False):
+    def build(cls, cache, work, key, show, rebuild=False, iso=None):
         """Makes the base image, unless there is one made from the same recipe
         and key. A rebuild also fetches the cloud image again."""
         with open(key + ".pub") as f:
