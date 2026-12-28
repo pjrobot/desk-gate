@@ -46,3 +46,6 @@ msi:
   install_dir: desk-gate
   upgrade:
     downgrade_error_message: A newer version of desk-gate is already installed.
+    # A release candidate and its release have the same numbers, so to Windows
+    # Installer they are one version, which it would refuse to install twice.
+    allow_same_version: true
