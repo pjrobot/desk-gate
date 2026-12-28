@@ -1,38 +1,20 @@
-import { art, type Ink, runs, SIZE, type TrayState } from "@/lib/icon-art.ts";
+import { cx } from "@/lib/cx.ts";
+import type { TrayState } from "@/lib/tray-state.ts";
 
-const FILL: Readonly<Record<Ink, string>> = {
-  outline: "fill-icon-outline",
-  stone: "fill-icon-stone",
-  allowed: "fill-icon-allowed",
-  blocked: "fill-icon-blocked",
-  safety: "fill-icon-safety",
-  unknown: "fill-icon-unknown",
-  paper: "fill-icon-paper",
+/** The shape is a mask, cut out of the state's own text colour, so it follows the theme. */
+const SHAPE: Readonly<Record<TrayState, string>> = {
+  allowed: "state-icon-allowed text-allowed",
+  blocked: "state-icon-blocked text-blocked",
+  safety: "state-icon-safety text-safety",
+  override_allow: "state-icon-override-allow text-allowed",
+  override_block: "state-icon-override-block text-blocked",
+  unreachable: "state-icon-unreachable text-unknown",
 };
 
 /**
- * The tray's picture for a state, drawn from the same pixel art. It is decoration here: the
- * words beside it say what it shows.
+ * The tray's picture for a state. It is decoration here: the words beside it say what it
+ * shows.
  */
 export function StateIcon({ state, className }: { state: TrayState; className?: string }) {
-  return (
-    <svg
-      viewBox={`0 0 ${SIZE} ${SIZE}`}
-      shapeRendering="crispEdges"
-      aria-hidden="true"
-      focusable="false"
-      className={className}
-    >
-      {runs(art(state)).map((run) => (
-        <rect
-          key={`${run.x}-${run.y}`}
-          x={run.x}
-          y={run.y}
-          width={run.width}
-          height={1}
-          className={FILL[run.ink]}
-        />
-      ))}
-    </svg>
-  );
+  return <span aria-hidden="true" className={cx("state-icon", SHAPE[state], className)} />;
 }

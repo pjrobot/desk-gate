@@ -227,8 +227,11 @@ with or without administrator rights). `src/cli/windows.rs` puts them together: 
 - **`app/fixtures/` is shared by both sides' tests.** `reasons.json` lists every reason the
   daemon can give and the tray picture for it. `app-state.json` is what the shell sends the
   window, written by the shell's tests (`DESK_GATE_WRITE_FIXTURES=1 cargo test` rewrites it).
-- **The state icons are pixel art in `app/src/lib/icon-art.ts`.** The window draws them as SVG;
-  `pnpm icons` writes the tray's PNGs, and a test fails when they differ from the art.
+- **The state icons are the SVGs in `app/src/icons/`**, one for each `TrayState`. The window
+  uses them as masks over the theme's colours (`state-icon-*` in `app.css`). The tray shows
+  the PNGs in `app/src-tauri/icons/tray/`, drawn from the same shapes at each size; nothing
+  here generates them, so a changed SVG needs new PNGs beside it. The shell's tests check the
+  sizes and that the colours are the same.
 - **`pnpm screenshots`** (`app/scripts/screenshots.ts`) takes every scene in both themes from a
   headless Chromium over the mocked backend. The pictures in `docs/tray-app/` are made from
   those by hand; keep them few and small.

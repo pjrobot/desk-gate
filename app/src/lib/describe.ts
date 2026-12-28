@@ -3,9 +3,9 @@
  * words out. The components only lay these out.
  */
 import { elapsed, moment, nextTimeOfDay, remaining, type Zone } from "./format.ts";
-import type { TrayState } from "./icon-art.ts";
 import type { Change, Gate, Mode, Status } from "./protocol.ts";
 import { isSafety, parseReason, type Reason } from "./reason.ts";
+import type { TrayState } from "./tray-state.ts";
 
 export type Tone = "allowed" | "blocked" | "safety" | "unknown";
 

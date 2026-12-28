@@ -36,7 +36,7 @@ const seen = (
   ...(only ? { only } : {}),
 });
 
-const TINTS = ["allowed-tint", "blocked-tint", "safety-tint", "unknown-tint"] as const;
+const TONES = ["allowed", "blocked", "safety", "unknown"] as const;
 /** What a notice can be set on. */
 const NOTICE_TINTS = ["allowed-tint", "blocked-tint", "safety-tint"] as const;
 
@@ -67,10 +67,6 @@ export const PAIRS: readonly Pair[] = [
   seen("allowed", "allowed-tint", "the edge of an allow override's notice"),
   seen("blocked", "blocked-tint", "the edge of a block override's notice"),
 
-  // The state icon is drawn with a dark outline around pale stone, so that one of the two
-  // stands out from whatever is behind it: the outline in the light theme, the stone in the dark.
-  ...TINTS.map((tint) => seen("icon-outline", tint, "the state icon on its plate", "light")),
-  ...TINTS.map((tint) => seen("icon-stone", tint, "the state icon on its plate", "dark")),
-  seen("icon-outline", "surface", "the state icon in the list of changes", "light"),
-  seen("icon-stone", "surface", "the state icon in the list of changes", "dark"),
+  ...TONES.map((tone) => seen(tone, `${tone}-tint`, "the state icon on its plate")),
+  ...TONES.map((tone) => seen(tone, "surface", "the state icon in the list of changes")),
 ];

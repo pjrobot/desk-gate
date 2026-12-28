@@ -29,13 +29,6 @@
   --color-safety-tint: var(--safety-tint);
   --color-unknown: var(--unknown);
   --color-unknown-tint: var(--unknown-tint);
-  --color-icon-outline: var(--icon-outline);
-  --color-icon-stone: var(--icon-stone);
-  --color-icon-allowed: var(--icon-allowed);
-  --color-icon-blocked: var(--icon-blocked);
-  --color-icon-safety: var(--icon-safety);
-  --color-icon-unknown: var(--icon-unknown);
-  --color-icon-paper: var(--icon-paper);
 
   --spacing: var(--space-unit);
   --radius-control: var(--corner-control);
@@ -82,5 +75,41 @@
       animation-iteration-count: 1 !important;
       scroll-behavior: auto !important;
     }
+  }
+}
+
+/*
+ * The state icons (src/icons/), as masks over the text colour. A picture would keep the
+ * colour in its file, which is the tray's and is not made for the window's surfaces.
+ */
+@layer components {
+  .state-icon {
+    display: inline-block;
+    background: currentColor;
+    mask: center / contain no-repeat;
+  }
+
+  .state-icon-allowed {
+    mask-image: url("../icons/allowed.svg");
+  }
+
+  .state-icon-blocked {
+    mask-image: url("../icons/blocked.svg");
+  }
+
+  .state-icon-safety {
+    mask-image: url("../icons/safety.svg");
+  }
+
+  .state-icon-override-allow {
+    mask-image: url("../icons/override_allow.svg");
+  }
+
+  .state-icon-override-block {
+    mask-image: url("../icons/override_block.svg");
+  }
+
+  .state-icon-unreachable {
+    mask-image: url("../icons/unreachable.svg");
   }
 }

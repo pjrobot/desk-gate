@@ -12,7 +12,7 @@ use ksni::{Category, Icon, MenuItem, ToolTip};
 use tauri::image::Image;
 use tauri::{AppHandle, Manager};
 
-use super::{Entry, Shown, TRAY_ID, dispatch, picture};
+use super::{Entry, Shown, TRAY_ID, dispatch, pictures};
 use crate::gate::TrayState;
 use crate::menu_text::menu_text;
 
@@ -21,22 +21,26 @@ struct Item {
     shown: Shown,
 }
 
-/// The state's picture as the protocol wants it: ARGB, most significant byte
-/// first. Empty if the PNG could not be read, which a test rules out.
-fn pixmap(state: TrayState) -> Vec<Icon> {
-    let Ok(image) = Image::from_bytes(picture(state)) else {
-        return Vec::new();
-    };
-    let mut data = image.rgba().to_vec();
-    for pixel in data.as_chunks_mut::<4>().0 {
-        pixel.rotate_right(1);
-    }
+/// The state's picture in every size, as the protocol wants it: ARGB, most
+/// significant byte first. A PNG that cannot be read is left out, which a test
+/// rules out.
+fn pixmaps(state: TrayState) -> Vec<Icon> {
     let side = |pixels: u32| i32::try_from(pixels).unwrap_or(0);
-    vec![Icon {
-        width: side(image.width()),
-        height: side(image.height()),
-        data,
-    }]
+    pictures(state)
+        .into_iter()
+        .filter_map(|png| Image::from_bytes(png).ok())
+        .map(|image| {
+            let mut data = image.rgba().to_vec();
+            for pixel in data.as_chunks_mut::<4>().0 {
+                pixel.rotate_right(1);
+            }
+            Icon {
+                width: side(image.width()),
+                height: side(image.height()),
+                data,
+            }
+        })
+        .collect()
 }
 
 /// A tooltip's text may carry markup, so what is not markup is escaped.
@@ -58,7 +62,7 @@ impl ksni::Tray for Item {
     }
 
     fn icon_pixmap(&self) -> Vec<Icon> {
-        pixmap(self.shown.state)
+        pixmaps(self.shown.state)
     }
 
     /// The sentence `desk-gate status` prints, and under it whether the gate
@@ -126,43 +130,56 @@ pub fn show(app: &AppHandle, shown: &Shown) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::SIDES;
     use super::*;
 
-    #[test]
-    fn every_state_has_a_picture_the_protocol_can_carry() {
-        for state in [
+    /// A state, its drawing, and the colour named in it.
+    const DRAWN: [(TrayState, &str); 6] = [
+        (
             TrayState::Allowed,
+            include_str!("../../../src/icons/allowed.svg"),
+        ),
+        (
             TrayState::Blocked,
+            include_str!("../../../src/icons/blocked.svg"),
+        ),
+        (
             TrayState::Safety,
+            include_str!("../../../src/icons/safety.svg"),
+        ),
+        (
             TrayState::OverrideAllow,
+            include_str!("../../../src/icons/override_allow.svg"),
+        ),
+        (
             TrayState::OverrideBlock,
+            include_str!("../../../src/icons/override_block.svg"),
+        ),
+        (
             TrayState::Unreachable,
-        ] {
-            let icons = pixmap(state);
-            let [icon] = icons.as_slice() else {
-                panic!("{state:?} has no picture");
-            };
-            assert_eq!((icon.width, icon.height), (64, 64));
-            assert_eq!(icon.data.len(), 64 * 64 * 4);
-            // The corner outside the gatehouse is clear, and alpha comes first.
-            assert_eq!(icon.data[4 * 63], 0, "{state:?}");
-            assert!(
-                icon.data
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .any(|pixel| pixel[0] == 0xff)
-            );
-        }
-    }
+            include_str!("../../../src/icons/unreachable.svg"),
+        ),
+    ];
 
     #[test]
-    fn the_blocked_grille_is_red_once_the_bytes_are_turned() {
-        let icon = &pixmap(TrayState::Blocked)[0];
-        // The gap between the first two bars, half way down: column 5, row 10
-        // of the 16 by 16 art, four pixels to each.
-        let at = 4 * ((10 * 4 + 1) * 64 + 5 * 4 + 1);
-        assert_eq!(icon.data[at..at + 4], [0xff, 0xe5, 0x53, 0x4b]);
+    fn every_state_has_a_picture_of_every_size_in_its_drawings_colour() {
+        for (state, svg) in DRAWN {
+            let hex = svg.split("color=\"#").nth(1).expect("a colour");
+            let channel = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).expect("hex");
+            // Alpha comes first.
+            let solid = [0xff, channel(0), channel(2), channel(4)];
+
+            let icons = pixmaps(state);
+            let sides: Vec<i32> = icons.iter().map(|icon| icon.width).collect();
+            assert_eq!(sides, SIDES.map(|side| side as i32), "{state:?}");
+            for icon in icons {
+                assert_eq!(icon.width, icon.height);
+                assert_eq!(icon.data.len(), 4 * (icon.width * icon.height) as usize);
+                let pixels = icon.data.as_chunks::<4>().0;
+                assert_eq!(pixels[0][0], 0, "{state:?}: the corner is clear");
+                assert!(pixels.contains(&solid), "{state:?} at {}", icon.width);
+            }
+        }
     }
 
     #[test]

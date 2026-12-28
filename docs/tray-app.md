@@ -11,12 +11,12 @@ When the daemon turns a request down, the app shows the daemon's own words.
 
 ## What it shows
 
-**The tray icon** is a gatehouse, after the gate in the project's mark. Each state has its own
-shape, so it does not rest on colour:
+**The tray icon** is a five-bar farm gate between two posts. Each state has its own shape, so
+it does not rest on colour:
 
 ![The six tray icons, on a light and a dark panel, and at tray size](tray-app/tray-icons.png)
 
-From the left: allowed (the portcullis is up), blocked (it is down), blocked by a safety rule
+From the left: allowed (the gate stands open), blocked (it is shut), blocked by a safety rule
 (the memory floor or the GPU cooldown: a warning sign), an allow override and a block override
 (a clock), and daemon not reachable (a question mark).
 

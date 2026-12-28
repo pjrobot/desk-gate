@@ -51,16 +51,37 @@ const fn allow(seconds: Option<u64>) -> Request {
     }
 }
 
-/// The PNG for a state, 64 pixels square.
-pub(crate) fn picture(state: TrayState) -> &'static [u8] {
+/// A state's PNG in each size there is, smallest first. They are drawn for
+/// their size, so a tray that finds its own among them need not scale.
+macro_rules! sizes {
+    ($state:literal) => {
+        [
+            include_bytes!(concat!("../../icons/tray/", $state, "-22.png")),
+            include_bytes!(concat!("../../icons/tray/", $state, "-24.png")),
+            include_bytes!(concat!("../../icons/tray/", $state, "-32.png")),
+            include_bytes!(concat!("../../icons/tray/", $state, "-44.png")),
+            include_bytes!(concat!("../../icons/tray/", $state, "-48.png")),
+            include_bytes!(concat!("../../icons/tray/", $state, "-64.png")),
+        ]
+    };
+}
+
+/// The picture for a state, as PNGs of [`SIDES`] pixels square.
+pub(crate) fn pictures(state: TrayState) -> [&'static [u8]; SIDES.len()] {
     match state {
-        TrayState::Allowed => include_bytes!("../../icons/tray/allowed.png"),
-        TrayState::Blocked => include_bytes!("../../icons/tray/blocked.png"),
-        TrayState::Safety => include_bytes!("../../icons/tray/safety.png"),
-        TrayState::OverrideAllow => include_bytes!("../../icons/tray/override_allow.png"),
-        TrayState::OverrideBlock => include_bytes!("../../icons/tray/override_block.png"),
-        TrayState::Unreachable => include_bytes!("../../icons/tray/unreachable.png"),
+        TrayState::Allowed => sizes!("allowed"),
+        TrayState::Blocked => sizes!("blocked"),
+        TrayState::Safety => sizes!("safety"),
+        TrayState::OverrideAllow => sizes!("override_allow"),
+        TrayState::OverrideBlock => sizes!("override_block"),
+        TrayState::Unreachable => sizes!("unreachable"),
     }
+}
+pub(crate) const SIDES: [u32; 6] = [22, 24, 32, 44, 48, 64];
+
+/// The one picture for a tray that takes only one, to scale as it likes.
+pub(crate) fn picture(state: TrayState) -> &'static [u8] {
+    pictures(state)[SIDES.len() - 1]
 }
 
 /// Everything the tray shows.

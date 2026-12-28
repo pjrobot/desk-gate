@@ -34,15 +34,6 @@
   --unknown: #565b61;
   --unknown-tint: #ececea;
 
-  /* The pixel-art state icon */
-  --icon-outline: #1f2328;
-  --icon-stone: #f2efe6;
-  --icon-allowed: #3fb950;
-  --icon-blocked: #e5534b;
-  --icon-safety: #f2b33d;
-  --icon-unknown: #9aa0a6;
-  --icon-paper: #ffffff;
-
   /* Scales */
   --space-unit: 0.25rem;
   --corner-control: 0.375rem;
@@ -79,14 +70,6 @@
     --safety-tint: #372b0b;
     --unknown: #a9afb6;
     --unknown-tint: #2d3135;
-
-    --icon-outline: #0f1113;
-    --icon-stone: #f2efe6;
-    --icon-allowed: #3fb950;
-    --icon-blocked: #e5534b;
-    --icon-safety: #f2b33d;
-    --icon-unknown: #9aa0a6;
-    --icon-paper: #ffffff;
   }
 }
 
@@ -111,12 +94,4 @@
   --safety-tint: #372b0b;
   --unknown: #a9afb6;
   --unknown-tint: #2d3135;
-
-  --icon-outline: #0f1113;
-  --icon-stone: #f2efe6;
-  --icon-allowed: #3fb950;
-  --icon-blocked: #e5534b;
-  --icon-safety: #f2b33d;
-  --icon-unknown: #9aa0a6;
-  --icon-paper: #ffffff;
 }
