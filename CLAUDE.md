@@ -236,6 +236,9 @@ with or without administrator rights). `src/cli/windows.rs` puts them together: 
   the PNGs in `app/src-tauri/icons/tray/`, drawn from the same shapes at each size; nothing
   here generates them, so a changed SVG needs new PNGs beside it. The shell's tests check the
   sizes and that the colours are the same.
+- **The app's own icon** (`app/src-tauri/icons/`) is the window's gate on an off-white tile. At
+  32 pixels and below, where the painting blurs, it is the tray's gate shape in brown. `tauri
+  icon` makes every size from one picture, so it would undo that.
 - **The gate in the window** is `app/src/art/gate.png`,
   four poses of the gate side by side, shut to open, and `gate-art` in `app.css`
   swings it by moving the background. A button or box gets its edge from `frame`.
