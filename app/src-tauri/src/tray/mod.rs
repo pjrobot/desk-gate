@@ -21,7 +21,7 @@ use crate::menu_text::{MenuText, menu_text};
 pub(crate) const TRAY_ID: &str = "desk-gate-tray";
 
 /// The menu's offers, and what each asks of the daemon.
-pub(crate) const OFFERS: [(&str, &str, Request); 6] = [
+pub(crate) static OFFERS: [(&str, &str, Request); 6] = [
     ("allow-30m", "Allow for 30 minutes", allow(Some(30 * 60))),
     ("allow-1h", "Allow for 1 hour", allow(Some(60 * 60))),
     ("allow-4h", "Allow for 4 hours", allow(Some(4 * 60 * 60))),
