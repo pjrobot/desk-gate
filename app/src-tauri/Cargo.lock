@@ -725,7 +725,7 @@ dependencies = [
 
 [[package]]
 name = "desk-gate-tray"
-version = "0.2.0-alpha.1"
+version = "0.2.0-rc.8"
 dependencies = [
  "desk-gate",
  "ksni",

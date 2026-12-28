@@ -1,5 +1,4 @@
-//! The commands a person runs, against the real binary. These are the cases
-//! of the bash version's `test/cli.bats`.
+//! The commands a person runs, against the real binary.
 //!
 //! The daemon on the other end of the socket is the real decision loop and
 //! the real socket server, over fake backends: no firewall, no logind. The
@@ -235,8 +234,6 @@ fn stderr(output: &Output) -> String {
 fn exists(path: &Path) -> bool {
     path.exists()
 }
-
-// cli.bats: "--version prints the version".
 #[test]
 fn version_prints_the_version() {
     let desk = Desk::without_a_daemon();
@@ -292,7 +289,7 @@ fn help_goes_to_stdout_and_exits_0_for_the_program_and_for_each_command() {
 #[test]
 fn a_command_line_that_is_not_understood_exits_2_and_says_what_and_where_to_look() {
     let desk = Desk::without_a_daemon();
-    let mut cases = vec![
+    let cases = vec![
         (&["status", "--jsn"][..], "unexpected argument '--jsn'"),
         (&["auto", "now"], "unexpected argument 'now'"),
         (&["allow", "1hour", "more"], "unexpected argument 'more'"),
@@ -308,17 +305,6 @@ fn a_command_line_that_is_not_understood_exits_2_and_says_what_and_where_to_look
             "'frobnicate' is not a desk-gate command",
         ),
     ];
-    // There was no 0.1 on Windows, so nothing there reads its arguments.
-    if cfg!(target_os = "linux") {
-        cases.push((
-            &["migrate-config", "--to"],
-            "--to needs a file name after it",
-        ));
-        cases.push((
-            &["migrate-config", "--frm", "x"],
-            "unexpected argument '--frm'",
-        ));
-    }
     for (args, complaint) in cases {
         let output = desk.gate(args);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
@@ -355,13 +341,13 @@ fn completions_prints_a_script_for_each_shell() {
 fn status_says_when_the_watcher_is_not_running() {
     let output = Desk::without_a_daemon().gate(&["status"]);
     assert_eq!(output.status.code(), Some(1));
-    // Standard output is what 0.1 printed, to the letter.
+    // Other tools read this line.
     #[cfg(target_os = "linux")]
     assert_eq!(
         stdout(&output),
         "desk-gate: watcher not running; clients blocked (if the table is loaded: sudo nft list table inet desk_gate)"
     );
-    // Windows never had 0.1; the line starts the same and names no `nft`.
+    // The line starts the same and names no `nft`.
     #[cfg(windows)]
     assert_eq!(
         stdout(&output),
@@ -407,8 +393,6 @@ fn status_as_json_says_when_the_daemon_is_not_running() {
     assert_eq!(stdout(&output), r#"{"running":false}"#);
     assert!(stderr(&output).contains("the daemon is not running"));
 }
-
-// gpu-reset.bats: "a burst of reset events makes one block, and status
 // explains it" (the status half; the daemon's half is in src/daemon.rs).
 #[test]
 fn status_explains_a_gpu_reset_cooldown_on_a_second_line() {
@@ -433,8 +417,6 @@ fn status_explains_a_gpu_reset_cooldown_on_a_second_line() {
     // The cooldown is the verdict's reason; the desk's own is still told.
     assert_eq!(json["desk"]["reason"], "session 2 in use");
 }
-
-// cli.bats: "watch refuses to run as root". The refusal itself is unit-tested
 // in src/cli.rs; this runs the real binary as uid 0 of a user namespace, where
 // the kernel allows one.
 #[cfg(target_os = "linux")]
@@ -561,210 +543,12 @@ fn an_override_without_a_daemon_says_so() {
     assert_eq!(stdout(&output), "");
 }
 
-/// A directory for `migrate-config` to read from and write to.
-#[cfg(target_os = "linux")]
-fn scratch() -> Desk {
-    Desk::without_a_daemon()
-}
-
-#[cfg(target_os = "linux")]
-fn mode(path: &Path) -> u32 {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path).unwrap().permissions().mode() & 0o7777
-}
-
-#[cfg(target_os = "linux")]
-fn set_mode(path: &Path, mode: u32) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn migrate_config_writes_toml_beside_the_old_file_with_its_mode() {
-    let desk = scratch();
-    let (from, to) = (
-        desk.run.join("desk-gate.conf"),
-        desk.run.join("desk-gate.toml"),
-    );
-    let conf = "# who\nDESK_GATE_SOURCES=\"192.0.2.10 192.0.2.11\"\nDESK_GATE_OPEN_TTL=45\n";
-    std::fs::write(&from, conf).unwrap();
-    set_mode(&from, 0o640);
-    let output = desk.gate(&[
-        "migrate-config",
-        "--from",
-        from.to_str().unwrap(),
-        "--to",
-        to.to_str().unwrap(),
-    ]);
-    assert!(output.status.success(), "{}", stderr(&output));
-    let toml = std::fs::read_to_string(&to).unwrap();
-    assert!(
-        toml.contains("sources = [\"192.0.2.10\", \"192.0.2.11\"]\nopen_ttl = 45\n"),
-        "{toml}"
-    );
-    assert_eq!(mode(&to), 0o640);
-    assert!(stderr(&output).contains("make sure the daemon's user can read it"));
-    // The old file is untouched.
-    assert_eq!(std::fs::read_to_string(&from).unwrap(), conf);
-    assert_eq!(mode(&from), 0o640);
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn migrate_config_never_widens_the_mode_and_drops_execute_bits() {
-    let desk = scratch();
-    let (from, to) = (desk.run.join("old.conf"), desk.run.join("new.toml"));
-    std::fs::write(&from, "DESK_GATE_OPEN_TTL=45\n").unwrap();
-    for (old, new) in [(0o600, 0o600), (0o755, 0o644), (0o444, 0o444)] {
-        set_mode(&from, old);
-        let _ = std::fs::remove_file(&to);
-        assert!(
-            desk.gate(&[
-                "migrate-config",
-                "--from",
-                from.to_str().unwrap(),
-                "--to",
-                to.to_str().unwrap()
-            ])
-            .status
-            .success()
-        );
-        assert_eq!(mode(&to), new, "from {old:o}");
-    }
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn migrate_config_does_not_overwrite_without_force() {
-    let desk = scratch();
-    let (from, to) = (desk.run.join("old.conf"), desk.run.join("new.toml"));
-    std::fs::write(&from, "DESK_GATE_OPEN_TTL=45\n").unwrap();
-    std::fs::write(&to, "open_ttl = 90\n").unwrap();
-    set_mode(&to, 0o666);
-    let args = [
-        "migrate-config",
-        "--from",
-        from.to_str().unwrap(),
-        "--to",
-        to.to_str().unwrap(),
-    ];
-    let output = desk.gate(&args);
-    assert_eq!(output.status.code(), Some(1));
-    assert!(stderr(&output).contains("not overwritten"));
-    assert_eq!(std::fs::read_to_string(&to).unwrap(), "open_ttl = 90\n");
-
-    let forced = desk.gate(&[&args[..], &["--force"]].concat());
-    assert!(forced.status.success(), "{}", stderr(&forced));
-    assert!(
-        std::fs::read_to_string(&to)
-            .unwrap()
-            .contains("open_ttl = 45")
-    );
-    // The replacement takes the old file's mode, not the wider one it replaced.
-    assert_eq!(mode(&to), mode(&from));
-    assert!(!exists(&desk.run.join("new.toml.tmp")));
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn migrate_config_prints_to_stdout_and_reports_what_it_left_out() {
-    let desk = scratch();
-    let from = desk.run.join("old.conf");
-    std::fs::write(&from, "DESK_GATE_RUN=/tmp/x\nDESK_GATE_USERS=ci-runner\n").unwrap();
-    let output = desk.gate(&[
-        "migrate-config",
-        "--from",
-        from.to_str().unwrap(),
-        "--to",
-        "-",
-    ]);
-    assert!(output.status.success());
-    assert!(
-        stdout(&output).ends_with("users = [\"ci-runner\"]"),
-        "{}",
-        stdout(&output)
-    );
-    assert!(
-        stderr(&output).contains("line 1: DESK_GATE_RUN"),
-        "{}",
-        stderr(&output)
-    );
-    assert_eq!(std::fs::read_dir(&desk.run).unwrap().count(), 1);
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn migrate_config_refuses_shell_and_writes_nothing() {
-    let desk = scratch();
-    let (from, to) = (desk.run.join("old.conf"), desk.run.join("new.toml"));
-    // If this were run and not read, it would leave a file behind.
-    let canary = desk.run.join("ran");
-    std::fs::write(
-        &from,
-        format!(
-            "DESK_GATE_PORTS=11434\nDESK_GATE_SOURCES=\"$(touch {})\"\n",
-            canary.display()
-        ),
-    )
-    .unwrap();
-    let output = desk.gate(&[
-        "migrate-config",
-        "--from",
-        from.to_str().unwrap(),
-        "--to",
-        to.to_str().unwrap(),
-    ]);
-    assert_eq!(output.status.code(), Some(1));
-    assert!(
-        stderr(&output).contains("old.conf: line 2: "),
-        "{}",
-        stderr(&output)
-    );
-    assert!(stderr(&output).contains("Nothing was written."));
-    assert!(!exists(&to) && !exists(&canary));
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn migrate_config_with_a_missing_file_or_a_bad_flag_fails() {
-    let desk = scratch();
-    let missing = desk.gate(&[
-        "migrate-config",
-        "--from",
-        desk.run.join("absent").to_str().unwrap(),
-        "--to",
-        "-",
-    ]);
-    assert_eq!(missing.status.code(), Some(1));
-    assert!(
-        stderr(&missing).contains("nothing to migrate"),
-        "{}",
-        stderr(&missing)
-    );
-    assert_eq!(
-        desk.gate(&["migrate-config", "--frm", "x"]).status.code(),
-        Some(2)
-    );
-    assert_eq!(
-        desk.gate(&["migrate-config", "--to"]).status.code(),
-        Some(2)
-    );
-}
-
-/// What only Linux has says so, and `service` wants to be told what to do.
+/// `service` wants to be told what to do.
 /// `service run` is for Windows to start: from anywhere else it explains.
 #[cfg(windows)]
 #[test]
 fn the_windows_commands_explain_themselves_and_change_nothing() {
     let desk = Desk::without_a_daemon();
-    let migrate = desk.gate(&["migrate-config"]);
-    assert_eq!(migrate.status.code(), Some(1));
-    assert!(
-        stderr(&migrate).contains("Linux only"),
-        "{}",
-        stderr(&migrate)
-    );
     for args in [
         &["service"][..],
         &["service", "restart"],

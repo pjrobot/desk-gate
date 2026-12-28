@@ -1,5 +1,5 @@
 //! The Linux [`GpuFaultProbe`]: amdgpu faults in the kernel log, read through
-//! `journalctl -k` as the bash version did.
+//! `journalctl -k`.
 //!
 //! One `journalctl -k -f` follows the log for as long as the daemon runs, and
 //! one bounded look back at start recovers a fault from before a restart.
@@ -185,9 +185,8 @@ impl Drop for KernelLog {
 
 #[cfg(test)]
 mod tests {
-    //! The reader against a program that stands in for `journalctl`: the
-    //! cases of the bash version's `test/gpu-reset.bats`, which ran its
-    //! watcher against the same three behaviours.
+    //! The reader against a program that stands in for `journalctl`: one
+    //! that works, one that is refused and one that fails.
     //!
     //! The stand-in is a shell script written per test. The reader starts it
     //! with an empty environment, so everything it needs is in its text.
@@ -230,8 +229,6 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
-
-    // gpu-reset.bats: "a burst of reset events makes one block, and status
     // explains it": the newest amdgpu event of the burst is the one kept.
     #[test]
     fn a_burst_in_the_live_log_leaves_its_newest_amdgpu_event() {
@@ -303,8 +300,6 @@ echo '{}.500000 kernel: amdgpu 0000:03:00.0: amdgpu: GPU reset begin!'",
         // Found, not seen happening: nothing to wake for.
         assert_eq!(faults.load(Ordering::SeqCst), 0);
     }
-
-    // gpu-reset.bats: "without journald it warns once and honours the
     // override": every read is an error, which the daemon turns into one
     // warning (src/daemon.rs).
     #[test]
@@ -344,8 +339,6 @@ echo 'Hint: You are currently not seeing messages from other users and the syste
         let error = log.last_fault().unwrap_err();
         assert!(error.0.contains("systemd-journal group"), "{error}");
     }
-
-    // gpu-reset.bats: "each separate journal outage warns again": a follower
     // that dies is reported once and started again, each time it dies.
     #[test]
     fn a_follower_that_dies_is_an_outage_and_is_started_again() {

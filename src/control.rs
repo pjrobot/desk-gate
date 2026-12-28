@@ -422,8 +422,7 @@ impl Control {
     }
 }
 
-/// `allow 0` or `block 1797844320`: the override file, as the bash version
-/// wrote it.
+/// `allow 0` or `block 1797844320`: what the override file holds.
 fn parse_override(text: &str) -> Option<Override> {
     let mut fields = text.split_whitespace();
     let mode = match fields.next()? {
@@ -551,8 +550,6 @@ pub(crate) mod tests {
         let response = control.handle(&Request::Status, peer(DESK), NOW, &|| ());
         assert_eq!(response.error.as_deref(), Some("no state yet"));
     }
-
-    // cli.bats: "allow with a duration writes an expiring override".
     #[test]
     fn the_desk_user_sets_an_expiring_override_and_gets_the_new_verdict() {
         let dir = RunDir::new();
@@ -659,8 +656,6 @@ pub(crate) mod tests {
             "block 0\n"
         );
     }
-
-    // cli.bats: "auto drops the override".
     #[test]
     fn auto_drops_the_override() {
         let dir = RunDir::new();
@@ -905,7 +900,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_override_file_is_the_bash_versions() {
+    fn the_override_file_is_a_mode_and_when_it_ends() {
         assert_eq!(
             parse_override("allow 0\n"),
             Some(Override {

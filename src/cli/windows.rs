@@ -516,10 +516,6 @@ pub(super) fn close() -> ExitCode {
     }
 }
 
-pub(super) fn migrate_config(_: &CommandHelp, _: &[String]) -> ExitCode {
-    fail("there is nothing to migrate on Windows: desk-gate 0.1 ran on Linux only")
-}
-
 /// The idle source for this session.
 pub(super) fn open_idle(threshold: Duration) -> Result<Box<dyn IdleSource>> {
     Ok(Box::new(LastInput::open(threshold)?))

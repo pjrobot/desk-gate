@@ -41,6 +41,9 @@ def main():
     parser.add_argument("--build-only", action="store_true", help="build the guest's image and stop")
     parser.add_argument("--rebuild", action="store_true", help="make the guest's image again, from today's packages")
     parser.add_argument("--iso", help="windows only, to build its image: Microsoft's Windows 11 ISO")
+    parser.add_argument("--only", nargs="+", default=(), metavar="SCENARIO",
+                        help="while working on one: run just these (`installs` has to be among them)")
+    parser.add_argument("--pictures", metavar="DIR", help="keep pictures of the tray app's window in DIR")
     args = parser.parse_args()
     kind = GUESTS[args.guest]
 
@@ -51,6 +54,10 @@ def main():
             sys.exit(f"vm: {program} is not installed")
     package, previous = (path and (os.path.join(path, kind.package) if os.path.isdir(path) else path)
                          for path in (args.package or os.path.join(ROOT, "target/dist"), args.previous))
+    # The tray app's package, if there is one beside desk-gate's.
+    app = os.path.join(os.path.dirname(package), kind.app_package) if kind.app_package else None
+    if app and not os.path.isfile(app):
+        app = None
     if args.iso and not os.path.isfile(args.iso):
         sys.exit(f"vm: {args.iso} is not there")
     if not args.build_only:
@@ -83,7 +90,7 @@ def main():
         vm.wait_for_ssh()
         guest.wait_for_desktop()
         print(f"desk-gate {version} on {guest.title}, {guest.desktop}", flush=True)
-        failures = scenarios.Run(guest, package, version, previous).all()
+        failures = scenarios.Run(guest, package, version, previous, app, args.pictures).all(args.only)
         # At the end: some guests get nftables only with the package.
         print(f"\nrun with {guest.versions()}", flush=True)
         print(f"\n{len(failures)} failed" if failures else "\nall passed", flush=True)

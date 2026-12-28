@@ -2,9 +2,9 @@ name: CI
 
 # The GitHub mirror's copy of .forgejo/workflows/ci.yml, so pull requests and
 # pushes on the public mirror are checked too. Forgejo is the source; keep the
-# two jobs they share (`check`, `app`) doing the same thing. `windows`,
-# `msi`, `windows-msi` and `windows-app` are here only: Forgejo's runners
-# are Linux.
+# two jobs they share (`check`, `app`) doing the same thing. `windows`
+# and `tray` are here only: Forgejo's runners are Linux, and the packages are
+# checked in containers, which its jobs already are.
 on:
   push:
     branches: [main]
@@ -128,55 +128,12 @@ jobs:
       - name: Audit the dependencies (app shell)
         run: mise-tasks/deny-app
 
-  # The Windows program and its installer: see windows.yml, which the release
+  # The Windows program, the tray app and their installer: see windows.yml, which the release
   # calls too.
   windows:
     uses: ./.github/workflows/windows.yml
 
-  # The tray app's shell on Windows, for its end of the named pipe. The window
-  # is only built here, as the shell embeds it: its own tests run in `app`.
-  # Node is the pinned one, as in `app`.
-  windows-app:
-    needs: windows
-    runs-on: windows-latest
-    timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: app
-    steps:
-      - name: Keep the repository's line endings
-        working-directory: .
-        run: git config --global core.autocrlf false
-
-      - uses: actions/checkout@v7
-
-      - name: Install the pinned Rust toolchain
-        run: |
-          rustup toolchain install
-          cargo --version
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: app/.node-version
-
-      - name: Check that Node is the pinned one
-        shell: bash
-        run: test "$(node --version)" = "v$(cat .node-version)"
-
-      - name: Enable the pinned pnpm
-        run: corepack enable
-
-      - name: Build the window
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm build
-
-      - name: Lint (app shell)
-        working-directory: app/src-tauri
-        run: |
-          cargo fmt --check
-          cargo clippy --locked --all-targets -- -D warnings
-
-      - name: Test (app shell)
-        working-directory: app/src-tauri
-        run: cargo test --locked
+  # The tray app's Linux packages: see tray.yml, which the release calls too.
+  tray:
+    needs: app
+    uses: ./.github/workflows/tray.yml

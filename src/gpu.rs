@@ -78,8 +78,6 @@ pub fn detail(fault: f64, cooldown_seconds: u64, time: &dyn LocalTime) -> String
 mod tests {
     use super::*;
     use crate::clock::Utc;
-
-    // decide.bats: "only amdgpu reset lines count, and only a newer one moves the cooldown".
     #[test]
     fn only_amdgpu_reset_lines_count() {
         assert_eq!(fault_time("100.5 kernel: nouveau ring gfx timeout"), None);

@@ -1,8 +1,9 @@
 # The tray app
 
 A small desktop app that shows the gate's state in the system tray and lets the person at the
-desk override it. It is not released, and it needs desk-gate 0.2 or
-later: 0.1, the bash script, has no socket to ask.
+desk override it. On Linux it is a package of its own, `desk-gate-tray`, which
+[`install.sh`](../README.md#install) installs beside desk-gate. On Windows it is part of the
+[installer](windows.md).
 
 It is a client and nothing more. It holds no privileges and never touches the firewall. It
 asks the daemon over the same socket as the command line, and the daemon decides whether this
@@ -43,6 +44,8 @@ These pictures are of the window's code in a headless browser over invented data
 
 ## Build and run
 
+To change it, or for a system there is no package for.
+
 It needs Node (the version in `app/.node-version`), pnpm, the Rust toolchain, and on Linux the
 development packages of WebKitGTK 4.1, the Ayatana app indicator library, librsvg and libxdo
 (`scripts/install-webview-deps.sh` installs them on Debian and Ubuntu).
@@ -59,12 +62,14 @@ Started a second time, it shows the window of the copy already running.
 
 ## What has and has not been run
 
-- **Run:** on KDE Plasma (Wayland), against the daemon: the icon registers in the tray,
-  and the tooltip, the menu and the window show the daemon's verdict, or that it cannot be
-  reached.
-- **Not run:** an override sent to a real daemon (the tests send them to a stand-in), a click
-  on the icon or on a menu entry, any other desktop, the login entry, an installed package,
-  Windows and macOS.
+- **Run, on a real desktop:** KDE Plasma (Wayland). The icon registers in the tray, and the
+  tooltip, the menu and the window show the daemon's verdict, or that it cannot be reached.
+- **Run, installed from its package in virtual machines** (`mise run test-vm`), on Ubuntu 26.04 and
+  Fedora 45 (GNOME) and Debian 13 and Arch Linux (KDE Plasma). The app was opened from the desktop's own search. Allow and Automatic, chosen in the window
+  with the keyboard, and the choices in the tray's menu let a real client in and kept it out.
+  The menu was driven by the message a tray sends for a click, not with a mouse.
+- **On Windows** it is built and its tests run in CI. It has not been used on a Windows desktop.
+- **Not run:** a mouse click on the icon or its menu, the login entry, any other desktop, macOS.
 - **The tray needs a StatusNotifierItem host.** KDE Plasma has one. GNOME needs the
   AppIndicator extension; without it there is no icon, and starting the app again opens the
   window. Whether a host shows the tooltip, and what it does with a left click, is the

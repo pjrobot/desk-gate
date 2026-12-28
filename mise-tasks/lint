@@ -3,7 +3,7 @@
 # CI runs this file directly (.forgejo/ and .github/ workflows), so it needs nothing from mise.
 set -eu
 cd "$(dirname "$0")/.."
-shellcheck -s sh scripts/*.sh packaging/linux/install.sh packaging/linux/uninstall.sh \
+shellcheck -s sh install.sh scripts/*.sh packaging/linux/install.sh packaging/linux/uninstall.sh \
     packaging/linux/package/*.sh tests/netns/run mise-tasks/*
 shellcheck -s bash packaging/completions/desk-gate.bash
 cargo fmt --check

@@ -1,8 +1,7 @@
 //! The `DURATION` argument of `desk-gate allow` and `desk-gate block`.
 //!
-//! The bash version handed it to `date -d "now + DURATION"`. This reads the
-//! forms people use with that (`4hours`, `90min`, `2 hours 30 min`) without
-//! needing GNU date, and nothing else: no calendar units, no dates.
+//! It reads a number and a unit, or several (`4hours`, `90min`,
+//! `2 hours 30 min`), and nothing else: no calendar units, no dates.
 
 /// Seconds in `text`, or `None` when it isn't a duration.
 pub fn parse(text: &str) -> Option<u64> {
@@ -54,8 +53,6 @@ mod tests {
         assert_eq!(parse("45 seconds"), Some(45));
         assert_eq!(parse("1h30m"), Some(5400));
     }
-
-    // cli.bats: "a duration date can't read is refused".
     #[test]
     fn refuses_what_is_not_a_duration() {
         assert_eq!(parse("not a duration"), None);
