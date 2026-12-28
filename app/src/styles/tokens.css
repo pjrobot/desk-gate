@@ -2,38 +2,39 @@
  * The app's tokens: every colour, and the scales for spacing, corners and type. Components use
  * the Tailwind utilities that app.css derives from these, and no raw values.
  *
- * There is one theme, a dark one, whatever the system's setting: the gate is painted for it.
- * Colours are plain #rrggbb so that tests/contrast.test.ts can read them.
+ * Colours are plain #rrggbb so that tests/contrast.test.ts can read them. The dark theme is
+ * written twice, once for the system's setting and once for an explicit data-theme, and the
+ * test fails if the two drift apart.
  */
 
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
 
   /* Surfaces and text */
-  --bg: #0b1520;
-  --surface: #10222e;
-  --raised: #19313d;
-  --sunken: #08121b;
-  --fg: #f3dfb5;
-  --muted: #c8c6b5;
-  --note: #83d5bd;
-  --border: #536a73;
-  --control-border: #c1a264;
-  --focus: #83d5bd;
-  --picked-tint: #54451f;
+  --bg: #f7f5f0;
+  --surface: #fdfcf9;
+  --raised: #ffffff;
+  --sunken: #eae7df;
+  --fg: #26231e;
+  --muted: #5a564d;
+  --note: #1d6355;
+  --border: #87837a;
+  --control-border: #7d6128;
+  --focus: #1d6355;
+  --picked-tint: #ecd08a;
 
   /* The bevel inside a frame */
-  --shine: #2a4350;
-  --shade: #060d14;
-  --veil: #03090d;
+  --shine: #ffffff;
+  --shade: #dcd8cd;
+  --veil: #26231e;
 
   /* The gate's states: text and edges, and a tint to fill the chosen button with */
-  --allowed: #92df84;
-  --allowed-tint: #245b3c;
-  --blocked: #ee8672;
-  --blocked-tint: #682d2d;
-  --safety: #f4bc62;
-  --unknown: #b2b5b1;
+  --allowed: #23682f;
+  --allowed-tint: #b9dca9;
+  --blocked: #a5331f;
+  --blocked-tint: #f0bfae;
+  --safety: #7d5200;
+  --unknown: #5f5c53;
 
   /* Scales */
   --space-unit: 0.25rem;
@@ -51,4 +52,56 @@
   --font-ui: system-ui, -apple-system, "Segoe UI", "Noto Sans", "Cantarell", sans-serif;
   --font-title: "Bitter", "Rockwell", "Noto Serif", serif;
   --font-code: ui-monospace, "Cascadia Mono", "Noto Sans Mono", "DejaVu Sans Mono", monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1b1c1e;
+    --surface: #26282b;
+    --raised: #323539;
+    --sunken: #131415;
+    --fg: #f2e8d5;
+    --muted: #c0bbaf;
+    --note: #83d5bd;
+    --border: #707377;
+    --control-border: #c1a264;
+    --focus: #83d5bd;
+    --picked-tint: #54451f;
+
+    --shine: #3b3e43;
+    --shade: #111213;
+    --veil: #08090a;
+
+    --allowed: #92df84;
+    --allowed-tint: #245b3c;
+    --blocked: #ee8672;
+    --blocked-tint: #682d2d;
+    --safety: #f4bc62;
+    --unknown: #b2b5b1;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #1b1c1e;
+  --surface: #26282b;
+  --raised: #323539;
+  --sunken: #131415;
+  --fg: #f2e8d5;
+  --muted: #c0bbaf;
+  --note: #83d5bd;
+  --border: #707377;
+  --control-border: #c1a264;
+  --focus: #83d5bd;
+  --picked-tint: #54451f;
+
+  --shine: #3b3e43;
+  --shade: #111213;
+  --veil: #08090a;
+
+  --allowed: #92df84;
+  --allowed-tint: #245b3c;
+  --blocked: #ee8672;
+  --blocked-tint: #682d2d;
+  --safety: #f4bc62;
+  --unknown: #b2b5b1;
 }

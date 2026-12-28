@@ -236,10 +236,10 @@ with or without administrator rights). `src/cli/windows.rs` puts them together: 
   the PNGs in `app/src-tauri/icons/tray/`, drawn from the same shapes at each size; nothing
   here generates them, so a changed SVG needs new PNGs beside it. The shell's tests check the
   sizes and that the colours are the same.
-- **The window has one theme**, a dark one: `app/src/art/gate.png` is painted for it. That
-  picture is four poses of the gate side by side, shut to open, and `gate-art` in `app.css`
+- **The gate in the window** is `app/src/art/gate.png`,
+  four poses of the gate side by side, shut to open, and `gate-art` in `app.css`
   swings it by moving the background. A button or box gets its edge from `frame`.
-- **`pnpm screenshots`** (`app/scripts/screenshots.ts`) takes every scene from a
+- **`pnpm screenshots`** (`app/scripts/screenshots.ts`) takes every scene in both themes from a
   headless Chromium over the mocked backend. The pictures in `docs/tray-app/` are made from
   those by hand; keep them few and small.
 

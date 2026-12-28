@@ -118,7 +118,7 @@
 
   /*
    * The gate: four poses side by side, shut to open. Changing the position by thirds makes it
-   * swing, either way. It gives up height when a section is unfolded or a safety rule needs room.
+   * swing, either way. It gives up height when a safety rule needs room.
    */
   .gate-art {
     height: var(--gate-height);
@@ -136,7 +136,7 @@
     opacity: 0.55;
   }
 
-  main:has(details[open], .frame-safety) .gate-art {
+  main:has(.frame-safety) .gate-art {
     height: var(--gate-height-small);
   }
 }

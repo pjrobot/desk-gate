@@ -1,6 +1,6 @@
 import { cx } from "@/lib/cx.ts";
 import type { Tone, View } from "@/lib/describe.ts";
-import { Code } from "./Card.tsx";
+import { Code } from "./Code.tsx";
 
 const WORD: Readonly<Record<Tone, string>> = {
   allowed: "text-allowed",

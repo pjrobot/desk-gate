@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ComponentProps } from "react";
 import { cx } from "@/lib/cx.ts";
 
 const BASE =
@@ -19,7 +19,7 @@ const ON = {
 
 export type On = keyof typeof ON;
 
-type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
+type Props = ComponentProps<"button"> & {
   size?: keyof typeof SIZE;
   /** Its look when chosen; null when it is not. */
   on?: On | null;

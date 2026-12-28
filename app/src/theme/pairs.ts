@@ -2,7 +2,7 @@
  * The colour pairs the components put together, and how much contrast each needs: 4.5:1 for
  * text (WCAG 2.2, 1.4.3) and 3:1 for what must be seen but is not text (1.4.11). A component
  * that pairs two tokens in a new way adds the pair here; tests/contrast.test.ts checks every
- * one.
+ * one in every theme.
  */
 
 export interface Pair {

@@ -1,11 +1,10 @@
 import type { ChangeView } from "@/lib/describe.ts";
-import { Fold } from "./Card.tsx";
 import { StateIcon } from "./StateIcon.tsx";
 
 /** The changes the app has seen since it started, newest first. */
 export function History({ changes }: { changes: (ChangeView & { key: string })[] }) {
   return (
-    <Fold title={`Recent changes (${changes.length})`}>
+    <>
       {changes.length === 0 ? (
         <p className="text-sm text-muted">Nothing yet.</p>
       ) : (
@@ -22,10 +21,10 @@ export function History({ changes }: { changes: (ChangeView & { key: string })[]
           ))}
         </ol>
       )}
-      <p className="mt-2 text-xs text-muted">
+      <p className="mt-auto pb-1 text-xs text-muted">
         As seen by this app since it started. The daemon's own log has every change:{" "}
         <span className="font-mono">journalctl -u desk-gate</span>
       </p>
-    </Fold>
+    </>
   );
 }

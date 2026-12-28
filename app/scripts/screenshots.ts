@@ -1,5 +1,5 @@
 /**
- * Takes a screenshot of every scene, from a headless Chromium looking at the
+ * Takes a screenshot of every scene in both themes, from a headless Chromium looking at the
  * window's code over the mocked backend: `pnpm screenshots [OUT_DIR]`. Nothing is opened on
  * the desktop, and no daemon is asked.
  *
@@ -28,73 +28,84 @@ const base = `http://127.0.0.1:${address.port}/`;
 const executablePath = process.env.CHROMIUM;
 const browser = await chromium.launch(executablePath ? { executablePath } : {});
 try {
-  const context = await browser.newContext({
-    viewport: SIZES.default,
-    deviceScaleFactor: 2,
-    locale: "en-GB",
-    timezoneId: "UTC",
-    reducedMotion: "reduce",
-  });
-  const page = await context.newPage();
-  const open = async (query: string) => {
-    await page.goto(`${base}?${query}`);
-    await page.getByRole("heading", { level: 1 }).waitFor();
-    await page.evaluate(() => document.fonts.ready);
-  };
-  const save = (file: string, fullPage = true) =>
-    page.screenshot({ path: resolve(out, `${file}.png`), fullPage });
-
-  // Each scene, and how tall it is: the window is meant to show it without scrolling.
-  for (const scene of SCENE_NAMES) {
-    await open(`scene=${scene}`);
-    await save(scene);
-    // The content's own height: the page itself is never shorter than the window.
-    const height = await page.evaluate(() => {
-      const main = document.querySelector("main");
-      const last = main?.lastElementChild?.getBoundingClientRect().bottom ?? 0;
-      return Math.ceil(last + (main ? Number.parseFloat(getComputedStyle(main).paddingBottom) : 0));
+  for (const theme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: SIZES.default,
+      deviceScaleFactor: 2,
+      colorScheme: theme,
+      locale: "en-GB",
+      timezoneId: "UTC",
+      reducedMotion: "reduce",
     });
-    const fits = height <= SIZES.default.height ? "fits" : "scrolls";
-    console.log(`${scene.padEnd(22)} ${String(height).padStart(4)}px  ${fits}`);
+    const page = await context.newPage();
+    const open = async (query: string) => {
+      await page.goto(`${base}?${query}&theme=${theme}`);
+      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.evaluate(() => document.fonts.ready);
+    };
+    const save = (file: string, fullPage = true) =>
+      page.screenshot({ path: resolve(out, `${file}-${theme}.png`), fullPage });
+
+    // Each scene, and how tall it is: the window is meant to show it without scrolling.
+    for (const scene of SCENE_NAMES) {
+      await open(`scene=${scene}`);
+      await save(scene);
+      // The content's own height: the page itself is never shorter than the window.
+      const height = await page.evaluate(() => {
+        const main = document.querySelector("main");
+        const last = main?.lastElementChild?.getBoundingClientRect().bottom ?? 0;
+        return Math.ceil(
+          last + (main ? Number.parseFloat(getComputedStyle(main).paddingBottom) : 0),
+        );
+      });
+      const fits = height <= SIZES.default.height ? "fits" : "scrolls";
+      console.log(`${scene.padEnd(22)} ${String(height).padStart(4)}px  ${fits}`);
+    }
+
+    // The pages, each opened in turn.
+    for (const title of ["Who is gated", "Recent changes", "Settings"]) {
+      await open("scene=in_use");
+      await page.getByRole("button", { name: title }).click();
+      if (title === "Settings") {
+        // On once the shell has answered, which is after the click.
+        await page.getByRole("checkbox").click();
+        await page.getByRole("checkbox", { checked: true }).waitFor();
+        await page.waitForTimeout(100);
+      }
+      await save(`open-${title.toLowerCase().replaceAll(" ", "-")}`);
+    }
+
+    // An override the daemon turns down, in its own words.
+    await open("scene=in_use&refuse");
+    await page.getByRole("button", { name: "Allow for 30 minutes" }).click();
+    await page.getByRole("alert").waitFor();
+    await save("refused");
+
+    // A length of one's own: one that cannot be read, then one that is applied to an override.
+    await open("scene=override_block");
+    await page.getByRole("button", { name: "Custom" }).click();
+    await page.getByRole("textbox", { name: "Hours" }).fill("soon");
+    await page.getByRole("button", { name: "Apply" }).click();
+    await save("invalid-length", false);
+    await page.getByRole("textbox", { name: "Hours" }).fill("2");
+    await page.getByRole("textbox", { name: "Minutes" }).fill("15");
+    await page.getByRole("button", { name: "Apply" }).click();
+    await page.getByRole("button", { name: "2h 15m", pressed: true }).waitFor();
+    await save("custom-length");
+
+    // The focus ring, reached with the keyboard.
+    await open("scene=override_allow");
+    await page.keyboard.press("Tab");
+    await save("focus", false);
+
+    // The smallest window: what is on screen without scrolling.
+    await page.setViewportSize(SIZES.small);
+    for (const scene of ["in_use", "gpu_cooldown_waiting", "not_running"] as const) {
+      await open(`scene=${scene}`);
+      await save(`small-${scene}`, false);
+    }
+    await context.close();
   }
-
-  // The parts that are folded away, each opened in turn.
-  for (const fold of ["Who is gated", "Recent changes", "Settings"]) {
-    await open("scene=in_use");
-    await page.locator("summary", { hasText: fold }).click();
-    await save(`open-${fold.toLowerCase().replaceAll(" ", "-")}`);
-  }
-
-  // An override the daemon turns down, in its own words.
-  await open("scene=in_use&refuse");
-  await page.getByRole("button", { name: "Allow for 30 minutes" }).click();
-  await page.getByRole("alert").waitFor();
-  await save("refused");
-
-  // A length of one's own: one that cannot be read, then one that is applied to an override.
-  await open("scene=override_block");
-  await page.getByRole("button", { name: "Custom" }).click();
-  await page.getByRole("textbox", { name: "Hours" }).fill("soon");
-  await page.getByRole("button", { name: "Apply" }).click();
-  await save("invalid-length", false);
-  await page.getByRole("textbox", { name: "Hours" }).fill("2");
-  await page.getByRole("textbox", { name: "Minutes" }).fill("15");
-  await page.getByRole("button", { name: "Apply" }).click();
-  await page.getByRole("button", { name: "2h 15m", pressed: true }).waitFor();
-  await save("custom-length");
-
-  // The focus ring, reached with the keyboard.
-  await open("scene=override_allow");
-  await page.keyboard.press("Tab");
-  await save("focus", false);
-
-  // The smallest window: what is on screen without scrolling.
-  await page.setViewportSize(SIZES.small);
-  for (const scene of ["in_use", "gpu_cooldown_waiting", "not_running"] as const) {
-    await open(`scene=${scene}`);
-    await save(`small-${scene}`, false);
-  }
-  await context.close();
 } finally {
   await browser.close();
   await server.close();

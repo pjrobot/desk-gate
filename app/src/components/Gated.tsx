@@ -1,6 +1,5 @@
 import { cx } from "@/lib/cx.ts";
 import type { Gated as GatedClients } from "@/lib/describe.ts";
-import { Fold } from "./Card.tsx";
 
 /** What a gated name is, drawn and said: a machine's address or an account on this one. */
 const KIND = {
@@ -37,11 +36,17 @@ function Client({
   );
 }
 
+/** How many there are, for the row that leads here. */
+export function gatedCount(gated: GatedClients): string {
+  const count = gated.addresses.length + gated.users.length;
+  return count === 0 ? "nobody" : String(count);
+}
+
 /** Who the gate applies to, as far as the daemon says. Everyone else is never affected. */
 export function Gated({ gated, allowed }: { gated: GatedClients; allowed: boolean }) {
   const count = gated.addresses.length + gated.users.length;
   return (
-    <Fold title={`Who is gated (${count === 0 ? "nobody" : count})`}>
+    <>
       {count === 0 ? (
         <p className="text-sm text-fg">
           Nobody: the daemon has no addresses or users configured, so the gate affects no one. Add
@@ -57,10 +62,10 @@ export function Gated({ gated, allowed }: { gated: GatedClients; allowed: boolea
           ))}
         </ul>
       )}
-      <p className="mt-2 text-xs text-muted">
+      <p className="mt-auto pb-1 text-xs text-muted">
         Everyone else is never affected. The gated ports are in the daemon's configuration; it does
         not report them.
       </p>
-    </Fold>
+    </>
   );
 }
