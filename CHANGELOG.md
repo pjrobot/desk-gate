@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-rc.6 (2026-12-28)
 
 - **A D-Bus message with a header field `zbus` doesn't know no longer cuts desk-gate off from
   the bus** (RUSTSEC-2026-0724). `zbus` is now 6.9.0, and 5.19.1 where the tray app's own
