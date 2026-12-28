@@ -72,5 +72,5 @@ Windows 11, Windows 10, and the tray app against the service.**
   ends are not both told at once.
 - Only remote clients (`sources`) are gated. An account in `users` is refused overrides,
   and its connections are not gated.
-- There is no GPU-reset cooldown, and nothing is signed or packaged.
+- There is no GPU-reset cooldown, and nothing is signed.
 - A session that is connected over Remote Desktop and in use counts as the desk.

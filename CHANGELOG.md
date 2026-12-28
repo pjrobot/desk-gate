@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.0 (2026-12-28)
+
+desk-gate is rewritten in Rust and replaces the bash script of 0.1. It does the same job:
+one static binary is the daemon, an agent in your session, and the command line. Coming from
+0.1, follow the
+[upgrade steps](https://github.com/pjrobot/desk-gate/blob/main/docs/upgrading-from-0.1.md).
+
+- **The daemon runs as its own user**, with `CAP_NET_ADMIN` and nothing else, no longer as you.
+- **An agent in your session reports idle**, in place of `swayidle`. It works on KDE Plasma and
+  GNOME, and an application that inhibits idle keeps the desk in use.
+- **The settings are TOML**, in `/etc/desk-gate/desk-gate.toml`. `desk-gate migrate-config`
+  writes it from 0.1's file.
+- **There are packages** for Debian and Ubuntu, Fedora and openSUSE, and Arch, beside the
+  tarball, for x86_64 and aarch64. The bare `desk-gate` script is no longer in a release.
+- **IPv6 clients are gated**, and a lock or an unlock is acted on at once.
+- **`status --json`, `probe`, `completions` and `help`** are new.
+- **There is a Windows version**, a preview and not signed. It needs 0.2.0-rc.8 or later: the
+  earlier candidates do not start on a new Windows.
+
+Nothing but the version has changed since 0.2.0-rc.8. The sections of the release candidates
+below have every change in full.
+
 ## 0.2.0-rc.8 (2026-12-28)
 
 - **The Windows program starts on a new Windows.** It needed `VCRUNTIME140.dll`, which comes
