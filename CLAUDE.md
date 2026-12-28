@@ -4,15 +4,12 @@ A firewall gate (nftables on Linux) that keeps automated clients off a desktop's
 while someone is using it. This file is for anyone (person or agent) changing it.
 
 It is one Rust binary with three roles: a privileged `daemon` that decides and enforces, an
-unprivileged `agent` in the person's session that reports idle, and the CLI. Linux only so
-far, as released. The Windows backend is in the source, unreleased and run only in CI (see
-"Windows" below), and macOS is planned. Release
-0.1 was a bash script, retired in 0.2; it is in the `v0.1.0` tag, and `migrate-config` still
-reads its config.
+unprivileged `agent` in the person's session that reports idle, and the CLI. It runs on
+Linux. The Windows version is a preview (see "Windows" below), and macOS is planned.
 
 The README is for someone deciding whether to install it and then installing it: keep it
-short. Detail goes in `docs/` (integrating, troubleshooting, upgrading from 0.1, what it has
-been run on), and the README links there.
+short. Detail goes in `docs/` (installing, integrating, troubleshooting, what it has been run
+on), and the README links there.
 
 The tray app (`app/`) is a Tauri app that shows the daemon's state and asks it for
 overrides. It is not released. `docs/tray-app.md` says what it is and what has been run.
@@ -114,14 +111,8 @@ Use it to check a desktop or distribution before claiming it in the README or in
   the one table of commands: the help, the usage errors and a test of the completions all
   come from it. Arguments are parsed by hand; there is no argument-parsing crate, by choice
   (the daemon is the privileged program, and its dependencies are kept few).
-- **`src/migrate.rs`** turns 0.1's `desk-gate.conf` into TOML. It reads the old file as text
-  and never runs it: anything but a plain assignment is an error with its line number.
-  0.1's settings are finished, so its `SETTINGS` table does not grow;
-  `tests/fixtures/desk-gate-0.1.conf` is the example 0.1 shipped.
-- **Tests sit beside what they test** (`#[cfg(test)]`), named after the bats case of 0.1's
-  suite they came from where there is one (the comment above each names it; the suite is
-  in the `v0.1.0` tag). `tests/cli.rs` runs the real binary against the real loop and
-  socket over fake backends. `tests/install.rs` stages the install route into a temporary
+- **Tests sit beside what they test** (`#[cfg(test)]`). `tests/cli.rs` runs the real binary
+  against the real loop and socket over fake backends. `tests/install.rs` stages the install route into a temporary
   `DESTDIR`. A test that cannot run where it is calls `skipped`, which prints `SKIPPED`
   past the harness's capture: look for it in a CI log before trusting a green run.
 - **`packaging/linux/`** has the daemon's unit, the agent's user unit, the sysusers entry,
@@ -142,8 +133,8 @@ Use it to check a desktop or distribution before claiming it in the README or in
 
 ## Windows
 
-Not released, and run on a desktop only in a virtual machine (`mise run test-vm windows`). `src/platform/windows/` has the backends,
-each small enough to read: `wfp.rs` (the `Enforcer`, as Windows Filtering Platform filters;
+A preview: released unsigned, and run on a desktop only in a virtual machine
+(`mise run test-vm windows`). `src/platform/windows/` has the backends, each small enough to read: `wfp.rs` (the `Enforcer`, as Windows Filtering Platform filters;
 its head says how the gate fails closed), `sessions.rs`, `idle.rs`, `tcp.rs`, `pipe.rs` (the
 named pipe that stands where the socket does), `identity.rs` (accounts as the numbers the
 logic uses), `secure.rs` (the directory only SYSTEM and administrators can write),
@@ -257,7 +248,7 @@ publishes nothing.
 
 1. In one PR: set `version` in `Cargo.toml` (and run `cargo check` so `Cargo.lock`
    follows), and turn `(unreleased)` in `CHANGELOG.md` into the date. Check the README's
-   requirements table and `docs/compatibility.md` still say only what has been run. Run
+   "What it has run on" table and `docs/compatibility.md` still say only what has been run. Run
    `mise run dist x86_64`, then `mise run test-vm GUEST --previous <directory with the last
    release's packages>` for `ubuntu`, `debian`, `fedora` and `arch`, and for `windows` with
    `--package <the .msi from CI>`. They can run side by side.
@@ -296,9 +287,8 @@ publishes nothing.
   is a breaking change: say so in the changelog. The tests in `src/state.rs` and
   `src/decide.rs` pin it.
 - **So is what `status` prints**, including the `watcher not running` line on standard
-  output and exit status 1 when the daemon is down: 0.1's users and their scripts depend
-  on it. New information goes to standard error or to `--json`. On Windows, which 0.1
-  never ran on, the line's hint names `desk-gate probe` instead of `nft`
+  output and exit status 1 when the daemon is down: scripts depend on it.
+  New information goes to standard error or to `--json`. On Windows the line's hint names `desk-gate probe` instead of `nft`
   (`NOT_RUNNING` in `src/state.rs`).
 - **So is the socket protocol** (`src/protocol.rs`): other programs speak it. Adding a
   request or an optional field is fine; changing or removing one is a breaking change.
@@ -308,7 +298,7 @@ publishes nothing.
   crash cuts them at once (see "Windows").
 - **The table is desk-gate's own** (`inet desk_gate`, priority `filter - 5`). Never touch the
   distro firewall's tables.
-- **The README's requirements table and `docs/compatibility.md` are part of the product.** Don't claim a desktop,
+- **The README's "What it has run on" table and `docs/compatibility.md` are part of the product.** Don't claim a desktop,
   compositor, distribution or architecture that hasn't actually been run.
 - **The daemon trusts the socket, not the request.** Who a peer is comes from
   `SO_PEERCRED` (on Windows, from the pipe client's token). Idle reports count only from the user whose session is at the desk, overrides

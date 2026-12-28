@@ -1,8 +1,8 @@
 # The tray app
 
 A small desktop app that shows the gate's state in the system tray and lets the person at the
-desk override it. It is not released, and it needs desk-gate 0.2 or
-later: 0.1, the bash script, has no socket to ask.
+desk override it. It is not in the releases yet: for now you
+[build it](#build-and-run) yourself.
 
 It is a client and nothing more. It holds no privileges and never touches the firewall. It
 asks the daemon over the same socket as the command line, and the daemon decides whether this

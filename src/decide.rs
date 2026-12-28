@@ -238,8 +238,7 @@ pub fn desk_alone(desk: &Desk, limits: &Limits) -> (Verdict, Reason) {
 
 #[cfg(test)]
 mod tests {
-    //! The cases of the bash version's `test/decide.bats`, in the same order,
-    //! then the ones the port adds.
+    //! Each rule, and which comes first where two apply.
 
     use super::*;
     use crate::clock::Utc;
@@ -473,8 +472,8 @@ mod tests {
 
     #[test]
     fn an_expired_override_is_left_alone_while_a_safety_block_holds() {
-        // The bash version only looked at the override once memory and the
-        // GPU had passed, so it expired on the first tick after they cleared.
+        // The override is looked at only once memory and the GPU have passed,
+        // so it expires on the first tick after they clear.
         let desk = Desk::Empty;
         let mut inputs = inputs(&desk);
         inputs.memory_mib = Some(1);

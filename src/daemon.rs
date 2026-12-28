@@ -355,28 +355,19 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
     }
 }
 
-/// What desk-gate 0.1 (the bash script) and an interrupted write can leave in
-/// the runtime directory, and nothing reads any more.
-const STALE: [&str; 6] = [
-    "pid",
-    "idle",
-    "gpu-reset-source-warned",
-    "state.tmp",
-    "override.tmp",
-    "gpu-reset-last-event.tmp",
-];
+/// What an interrupted write can leave in the runtime directory.
+const STALE: [&str; 3] = ["state.tmp", "override.tmp", "gpu-reset-last-event.tmp"];
 
 /// Removes those files from `run`, saying which. Called once, at start. The
 /// unit keeps the directory across restarts (so an override survives one),
-/// which means an upgrade from 0.1 would otherwise leave its `pid` file there
-/// until the next boot. Only these names are removed, never "everything
+/// so what is left there stays until the next boot. Only these names are removed, never "everything
 /// else": the directory is whatever `DESK_GATE_RUN` says in tests.
 pub fn tidy(run: &std::path::Path, say: &mut dyn FnMut(&str)) {
     for name in STALE {
         let path = run.join(name);
         match std::fs::remove_file(&path) {
             Ok(()) => say(&format!(
-                "removed {}, left by an earlier desk-gate",
+                "removed {}, left by an interrupted write",
                 path.display()
             )),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -387,9 +378,7 @@ pub fn tidy(run: &std::path::Path, say: &mut dyn FnMut(&str)) {
 
 #[cfg(test)]
 mod tests {
-    //! The watcher tests of the bash version's `test/cli.bats` and
-    //! `test/gpu-reset.bats`, against fake backends, then the ones the port
-    //! adds (the drain countdown, a table removed from under the daemon).
+    //! Whole ticks of the daemon, against fake backends.
 
     use super::*;
     use crate::clock::Utc;
@@ -572,8 +561,6 @@ mod tests {
         std::fs::write(dir.0.join("override"), text).unwrap();
         Rig::with(dir, |_| ())
     }
-
-    // cli.bats: "the state file is '<allowed|blocked> <since> <reason>'".
     #[test]
     fn the_state_file_follows_the_verdict_and_stopping_blocks() {
         let mut rig = Rig::new();
@@ -594,8 +581,6 @@ mod tests {
         );
         assert_eq!(rig.calls(), ["load", "open", "close 120"]);
     }
-
-    // cli.bats: "an allow override reads 'allowed <since> override' in the state file".
     #[test]
     fn an_allow_override_reads_allowed_since_override() {
         let mut rig = rig_with_override("allow 0\n");
@@ -665,8 +650,6 @@ mod tests {
             .unwrap();
         assert_eq!(status.desk, None);
     }
-
-    // decide.bats: "an expired override is removed and the session decides".
     #[test]
     fn an_expired_override_is_removed_and_said() {
         let mut rig = rig_with_override(&format!("allow {}\n", NOW - 1));
@@ -683,8 +666,6 @@ mod tests {
         rig.tick(NOW + 15);
         assert_eq!(rig.log().len(), 2);
     }
-
-    // gpu-reset.bats: "a burst of reset events makes one block, and status explains it".
     #[test]
     fn a_burst_of_reset_events_makes_one_block_and_status_explains_it() {
         let mut rig = rig_with_override("allow 0\n");
@@ -749,8 +730,6 @@ mod tests {
         rig.tick(NOW);
         assert_eq!(rig.log()[0], "clients blocked: GPU reset cooldown");
     }
-
-    // gpu-reset.bats: "without journald it warns once and honours the override".
     #[test]
     fn without_the_kernel_log_it_warns_once_and_honours_the_override() {
         let dir = RunDir::new();
@@ -775,8 +754,6 @@ mod tests {
         assert!(!log.iter().any(|l| l.contains("clients blocked")));
         assert!(log.contains(&"clients allowed: override".to_string()));
     }
-
-    // gpu-reset.bats: "each separate journal outage warns again".
     #[test]
     fn each_separate_outage_of_the_kernel_log_warns_again() {
         let mut rig = Rig::new();
@@ -992,9 +969,16 @@ mod tests {
     }
 
     #[test]
-    fn tidy_removes_what_an_earlier_version_left_and_nothing_else() {
+    fn tidy_removes_what_an_interrupted_write_left_and_nothing_else() {
         let run = RunDir::new();
-        for name in ["pid", "idle", "state.tmp", "state", "override", "notes"] {
+        for name in [
+            "override.tmp",
+            "gpu-reset-last-event.tmp",
+            "state.tmp",
+            "state",
+            "override",
+            "notes",
+        ] {
             std::fs::write(run.0.join(name), "x\n").unwrap();
         }
         let mut said = Vec::new();
