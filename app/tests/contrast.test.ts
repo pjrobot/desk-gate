@@ -37,7 +37,6 @@ describe("the token stylesheet", () => {
     it(`meets WCAG 2.2 AA for every pair in the ${theme} theme`, () => {
       const failures: string[] = [];
       for (const pair of PAIRS) {
-        if (pair.only && !theme.startsWith(pair.only)) continue;
         const foreground = tokens.get(pair.foreground) ?? "";
         const background = tokens.get(pair.background) ?? "";
         const ratio = contrast(foreground, background);

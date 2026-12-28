@@ -102,19 +102,20 @@ describe("nextTimeOfDay", () => {
 });
 
 describe("customSeconds", () => {
-  it("takes whole minutes and hours", () => {
-    expect(customSeconds("90", "minutes")).toEqual({ seconds: 5400 });
-    expect(customSeconds(" 2 ", "hours")).toEqual({ seconds: 7200 });
-    expect(customSeconds("168", "hours")).toEqual({ seconds: 7 * DAY });
+  it("adds hours and minutes, and takes an empty field as nothing", () => {
+    expect(customSeconds("2", "15")).toEqual({ seconds: 8100 });
+    expect(customSeconds("", " 90 ")).toEqual({ seconds: 5400 });
+    expect(customSeconds("168", "")).toEqual({ seconds: 7 * DAY });
   });
 
-  it.each(["", "abc", "1.5", "-3", "1e3"])("turns down '%s'", (amount) => {
-    expect(customSeconds(amount, "minutes")).toEqual({ error: "Enter a whole number." });
+  it.each(["abc", "1.5", "-3", "1e3"])("turns down '%s'", (typed) => {
+    expect(customSeconds(typed, "0")).toEqual({ error: "Enter whole numbers." });
+    expect(customSeconds("0", typed)).toEqual({ error: "Enter whole numbers." });
   });
 
   it("turns down nothing and too much", () => {
-    expect(customSeconds("0", "hours")).toEqual({ error: "Enter at least 1." });
-    expect(customSeconds("169", "hours")).toHaveProperty("error");
-    expect(customSeconds("99999999999999999999", "minutes")).toHaveProperty("error");
+    expect(customSeconds("", "")).toEqual({ error: "Enter at least 1 minute." });
+    expect(customSeconds("168", "1")).toHaveProperty("error");
+    expect(customSeconds("99999999999999999999", "0")).toHaveProperty("error");
   });
 });

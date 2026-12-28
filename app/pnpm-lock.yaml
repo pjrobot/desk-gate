@@ -185,6 +185,9 @@ importers:
 
   .:
     dependencies:
+      '@fontsource/bitter':
+        specifier: ^6.0.1
+        version: 6.0.1
       '@tauri-apps/api':
         specifier: ^2.13.0
         version: 2.13.0
@@ -311,6 +314,9 @@ packages:
     engines: {node: '>=14.21.3'}
     cpu: [x64]
     os: [win32]
+
+  '@fontsource/bitter@6.0.1':
+    resolution: {integrity: sha512-mLOEQOfhKDIbkFxUgaV4OLZLyHJgWFspzeoIAWUXoORcQLGqSkJUpiSVsoVW8hKeVwvpbytjYeTwkXpSMqEv2g==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -1136,6 +1142,8 @@ snapshots:
 
   '@biomejs/cli-win32-x64@2.6.12':
     optional: true
+
+  '@fontsource/bitter@6.0.1': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

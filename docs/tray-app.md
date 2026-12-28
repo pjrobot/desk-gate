@@ -11,12 +11,12 @@ When the daemon turns a request down, the app shows the daemon's own words.
 
 ## What it shows
 
-**The tray icon** is a gatehouse, after the gate in the project's mark. Each state has its own
-shape, so it does not rest on colour:
+**The tray icon** is a five-bar farm gate between two posts. Each state has its own shape, so
+it does not rest on colour:
 
 ![The six tray icons, on a light and a dark panel, and at tray size](tray-app/tray-icons.png)
 
-From the left: allowed (the portcullis is up), blocked (it is down), blocked by a safety rule
+From the left: allowed (the gate stands open), blocked (it is shut), blocked by a safety rule
 (the memory floor or the GPU cooldown: a warning sign), an allow override and a block override
 (a clock), and daemon not reachable (a question mark).
 
@@ -27,11 +27,13 @@ the window.
 gate is automatic or overridden and for how long, Allow for 30 minutes / 1 hour / 4 hours /
 until I say, Block until I say, Back to automatic, Open and Quit.
 
-**The window** is small (380 by 560) and has the same, with the reason in plain words and
-since when, and an override of any length up to seven days. Below those, three sections fold
-open one at a time: who is gated, the changes seen since the app started, and settings and
-details (starting at login, the raw status line, the version). Closing the window leaves the
-app in the tray.
+**The window** is small (380 by 560). At the top is the gate, which swings open and shut, with
+the reason in plain words and since when. A switch says who decides: Allow, Automatic (the
+daemon decides, which is the usual state) or Block. Under it is how long an Allow or a Block
+lasts, up to seven days; picking a length while one is in force changes it, counted from now.
+Below those are three pages, each with a way back: who is gated, the changes seen since the
+app started, and settings (starting at login, the raw status line, the version). Closing the
+window leaves the app in the tray. It is light or dark as the system is.
 
 ![The window in the light theme](tray-app/window-light.png)
 ![The window in the dark theme](tray-app/window-dark.png)

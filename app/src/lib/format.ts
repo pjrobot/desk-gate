@@ -97,17 +97,18 @@ export function nextTimeOfDay(clock: string, now: number, zone: Zone): number | 
   return (Math.floor(now / MINUTE) + ahead) * MINUTE;
 }
 
-export type Unit = "minutes" | "hours";
-
 /** The longest override the window offers to type in. The CLI takes longer ones. */
 export const LONGEST_CUSTOM = 7 * DAY;
 
-/** A typed duration in seconds, or what is wrong with it. */
-export function customSeconds(amount: string, unit: Unit): { seconds: number } | { error: string } {
-  const text = amount.trim();
-  if (!/^\d+$/.test(text)) return { error: "Enter a whole number." };
-  const seconds = Number(text) * (unit === "hours" ? HOUR : MINUTE);
-  if (seconds === 0) return { error: "Enter at least 1." };
-  if (seconds > LONGEST_CUSTOM) return { error: "At most 7 days. Use “until I say” for longer." };
+/** A typed length in seconds, or what is wrong with it. An empty field is nothing. */
+export function customSeconds(
+  hours: string,
+  minutes: string,
+): { seconds: number } | { error: string } {
+  const fields = [hours.trim() || "0", minutes.trim() || "0"];
+  if (!fields.every((field) => /^\d+$/.test(field))) return { error: "Enter whole numbers." };
+  const seconds = Number(fields[0]) * HOUR + Number(fields[1]) * MINUTE;
+  if (seconds === 0) return { error: "Enter at least 1 minute." };
+  if (seconds > LONGEST_CUSTOM) return { error: "At most 7 days. Use “Until I say” for longer." };
   return { seconds };
 }

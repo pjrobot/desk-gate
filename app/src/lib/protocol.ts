@@ -4,7 +4,7 @@
  * fixtures/app-state.json is written by the shell's tests and read by the window's, so a field
  * renamed on one side fails on the other.
  */
-import type { TrayState } from "./icon-art.ts";
+import type { TrayState } from "./tray-state.ts";
 
 export type Mode = "allow" | "block";
 

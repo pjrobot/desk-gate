@@ -1,17 +1,31 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ComponentProps } from "react";
 import { cx } from "@/lib/cx.ts";
 
 const BASE =
-  "inline-flex min-h-9 items-center justify-center rounded-control border px-3 py-1 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:border-border disabled:bg-sunken disabled:text-muted";
+  "frame inline-flex items-center justify-center text-fg transition-colors disabled:cursor-not-allowed disabled:opacity-50";
 
-const KIND = {
-  /** The one thing to do next. */
-  primary: "border-accent bg-accent text-accent-fg enabled:hover:opacity-90",
-  plain: "border-control-border bg-surface text-fg enabled:hover:bg-sunken",
+const SIZE = {
+  /** Allow, Automatic and Block, and the dialog's two. */
+  large: "min-h-10 px-2 font-display text-lg",
+  small: "min-h-8 px-1 text-sm whitespace-nowrap",
 } as const;
 
-type Props = ButtonHTMLAttributes<HTMLButtonElement> & { kind?: keyof typeof KIND };
+/** What a button is filled with while it is the one chosen. */
+const ON = {
+  picked: "bg-picked-tint",
+  allow: "frame-allowed bg-allowed-tint",
+  block: "frame-blocked bg-blocked-tint",
+} as const;
 
-export function Button({ kind = "plain", className, type = "button", ...rest }: Props) {
-  return <button type={type} className={cx(BASE, KIND[kind], className)} {...rest} />;
+export type On = keyof typeof ON;
+
+type Props = ComponentProps<"button"> & {
+  size?: keyof typeof SIZE;
+  /** Its look when chosen; null when it is not. */
+  on?: On | null;
+};
+
+export function Button({ size = "small", on, className, type = "button", ...rest }: Props) {
+  const fill = on ? ON[on] : "bg-surface enabled:hover:bg-raised";
+  return <button type={type} className={cx(BASE, SIZE[size], fill, className)} {...rest} />;
 }

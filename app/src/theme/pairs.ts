@@ -12,65 +12,40 @@ export interface Pair {
   minimum: 4.5 | 3;
   /** Where the pairing is used, for the failure message. */
   note: string;
-  /** Left out to mean every theme. */
-  only?: "light" | "dark";
 }
 
-const text = (foreground: string, background: string, note: string): Pair => ({
-  foreground,
-  background,
-  minimum: 4.5,
-  note,
-});
+const pair =
+  (minimum: 4.5 | 3) =>
+  (foreground: string, background: string, note: string): Pair => ({
+    foreground,
+    background,
+    minimum,
+    note,
+  });
 
-const seen = (
-  foreground: string,
-  background: string,
-  note: string,
-  only?: "light" | "dark",
-): Pair => ({
-  foreground,
-  background,
-  minimum: 3,
-  note,
-  ...(only ? { only } : {}),
-});
+const text = pair(4.5);
+const seen = pair(3);
 
-const TINTS = ["allowed-tint", "blocked-tint", "safety-tint", "unknown-tint"] as const;
-/** What a notice can be set on. */
-const NOTICE_TINTS = ["allowed-tint", "blocked-tint", "safety-tint"] as const;
+const TONES = ["allowed", "blocked", "safety", "unknown"] as const;
+/** What a button can be filled with. */
+const FILLS = ["surface", "raised", "picked-tint", "allowed-tint", "blocked-tint"] as const;
 
 export const PAIRS: readonly Pair[] = [
-  text("fg", "bg", "the footer's checkbox label"),
-  text("fg", "surface", "body text in a card"),
-  text("fg", "sunken", "code, and the names of what is gated"),
-  text("muted", "bg", "the footer"),
-  text("muted", "surface", "card titles, durations and small print"),
-  text("allowed", "surface", "the headline when clients are allowed"),
-  text("blocked", "surface", "the headline when clients are blocked, and a field's error"),
-  text("safety", "surface", "the headline under a safety rule"),
-  text("unknown", "surface", "the headline when the daemon is out of reach"),
-  text("accent-fg", "accent", "the primary button's label"),
-  text("safety", "safety-tint", "the safety notice's title"),
-  text("blocked", "blocked-tint", "the title of an override that was not applied"),
-  ...NOTICE_TINTS.map((tint) => text("fg", tint, "a notice's text")),
-  ...NOTICE_TINTS.map((tint) => text("muted", tint, "the time an override has left")),
+  text("fg", "bg", "the explanation under the headline"),
+  text("fg", "sunken", "code, and a typed length"),
+  text("muted", "bg", "the label above the lengths"),
+  text("muted", "surface", "small print in a section"),
+  text("note", "bg", "since when, and how long an override has left"),
+  ...FILLS.map((fill) => text("fg", fill, "a button's label")),
+  ...TONES.map((tone) => text(tone, "bg", "the headline")),
+  ...TONES.map((tone) => text(tone, "surface", "a notice's title, and a client's state")),
 
-  seen("control-border", "surface", "the edge of a button, a field or a select"),
-  seen("control-border", "blocked-tint", "the edge of the Dismiss button"),
-  seen("accent", "bg", "the checked checkbox in the footer"),
-  ...NOTICE_TINTS.map((tint) => seen("accent", tint, "the primary button on a notice")),
-  seen("focus", "bg", "the focus ring in the footer"),
-  seen("focus", "surface", "the focus ring in a card"),
-  ...NOTICE_TINTS.map((tint) => seen("focus", tint, "the focus ring on a notice")),
-  seen("safety", "safety-tint", "the safety notice's edge"),
-  seen("allowed", "allowed-tint", "the edge of an allow override's notice"),
-  seen("blocked", "blocked-tint", "the edge of a block override's notice"),
-
-  // The state icon is drawn with a dark outline around pale stone, so that one of the two
-  // stands out from whatever is behind it: the outline in the light theme, the stone in the dark.
-  ...TINTS.map((tint) => seen("icon-outline", tint, "the state icon on its plate", "light")),
-  ...TINTS.map((tint) => seen("icon-stone", tint, "the state icon on its plate", "dark")),
-  seen("icon-outline", "surface", "the state icon in the list of changes", "light"),
-  seen("icon-stone", "surface", "the state icon in the list of changes", "dark"),
+  seen("border", "bg", "the edge of the switch and of the sections"),
+  seen("control-border", "bg", "the edge of a button"),
+  seen("control-border", "surface", "the edge of a button in a notice, and of a field"),
+  seen("allowed", "allowed-tint", "the edge of Allow when it is on"),
+  seen("focus", "bg", "the focus ring"),
+  seen("focus", "surface", "the focus ring in a section"),
+  seen("focus", "sunken", "the focus ring in the switch"),
+  ...TONES.map((tone) => seen(tone, "surface", "the state icon in the list of changes")),
 ];
