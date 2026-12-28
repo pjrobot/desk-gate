@@ -322,15 +322,16 @@ pub(crate) fn run_test_as_an_ordinary_user(
 }
 
 /// The `desk-gate` program built alongside this test program. Cargo builds
-/// it for the tests in `tests/`, before any test runs.
+/// it for the tests in `tests/`, before any test runs. How far above the test
+/// program it is depends on cargo: two levels up to 1.100, more from 1.101.
 pub(crate) fn program() -> std::io::Result<PathBuf> {
     let tests = std::env::current_exe()?;
-    let built = tests
-        .parent()
-        .and_then(Path::parent)
-        .map(|target| target.join("desk-gate.exe"))
-        .filter(|program| program.is_file());
-    built.ok_or_else(|| std::io::Error::other("desk-gate.exe is not beside the tests"))
+    tests
+        .ancestors()
+        .skip(1)
+        .map(|above| above.join("desk-gate.exe"))
+        .find(|program| program.is_file())
+        .ok_or_else(|| std::io::Error::other("desk-gate.exe is not above the tests"))
 }
 
 #[cfg(test)]
