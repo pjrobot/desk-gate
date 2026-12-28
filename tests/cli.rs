@@ -808,6 +808,19 @@ fn probe_reads_this_machine() {
     assert_eq!(std::fs::read_dir(&desk.run).unwrap().count(), 0);
 }
 
+/// Copies the program with another process. Copied by the test itself, the file is open for
+/// writing when another test's thread forks, and running it then fails now and then with
+/// "Text file busy".
+#[cfg(target_os = "linux")]
+fn copy_program(to: &std::path::Path) {
+    let status = Command::new("cp")
+        .arg(env!("CARGO_BIN_EXE_desk-gate"))
+        .arg(to)
+        .status()
+        .unwrap();
+    assert!(status.success(), "cp: {status}");
+}
+
 /// An upgrade replaces the program and restarts the daemon, and the agent in
 /// a session is still the old program. It ends when it meets the new daemon,
 /// so that its unit starts the installed one.
@@ -820,7 +833,7 @@ fn an_agent_whose_program_was_replaced_ends_when_the_daemon_is_another_version()
 
     let desk = Desk::without_a_daemon();
     let program = desk.run.join("desk-gate");
-    std::fs::copy(env!("CARGO_BIN_EXE_desk-gate"), &program).unwrap();
+    copy_program(&program);
     let agent = Command::new(&program)
         .arg("agent")
         .env("DESK_GATE_RUN", &desk.run)
@@ -838,7 +851,7 @@ fn an_agent_whose_program_was_replaced_ends_when_the_daemon_is_another_version()
         std::thread::sleep(Duration::from_millis(20));
     }
     let next = desk.run.join("desk-gate.new");
-    std::fs::copy(env!("CARGO_BIN_EXE_desk-gate"), &next).unwrap();
+    copy_program(&next);
     std::fs::rename(&next, &program).unwrap();
 
     // The upgraded daemon: all it needs to say is that it is another version.
