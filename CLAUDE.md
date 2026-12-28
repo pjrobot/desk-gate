@@ -24,6 +24,7 @@ mise run lint         # shellcheck, cargo fmt --check, cargo clippy with warning
 mise run test         # cargo test: unit, CLI and install tests
 mise run check        # both
 mise run test-netns   # the daemon against real nftables, in a namespace (see below)
+mise run test-vm ubuntu  # a package on a real desktop, in a virtual machine (see below)
 mise run deny         # cargo-deny: advisories, licences, bans, sources (needs cargo-deny)
 mise run test-static  # the tests as a static musl build (needs the musl target)
 mise run dist         # static binaries, release tarballs and packages into target/dist (needs both musl targets and nfpm)
@@ -71,6 +72,18 @@ subordinate uids, `nft`, `ip`, `setpriv` and `python3`, which is why it is not p
 daemon in the middle of an update.
 Run it after any change to `src/ruleset.rs`, `src/daemon.rs`, `src/cli.rs`,
 `src/platform/linux/nft.rs` or `sockdiag.rs`.
+
+`mise run test-vm GUEST` (`tests/vm/run`) installs a package in a throwaway QEMU virtual
+machine with a real desktop, and drives it as a person would: it locks, unlocks and idles
+the screen with real key presses, kills and hangs the daemon, reboots, uninstalls and
+upgrades. This machine is the gated client. It needs `/dev/kvm`, QEMU, ssh and `python3`,
+about 6 GB of memory and 15 GB of disk, and no root. It is run by hand before a release
+and is not part of `check` or CI. The first run downloads a cloud image and builds the
+desktop on it (minutes); later runs start from that image, kept in `~/.cache/desk-gate-vm`.
+A failed run keeps its logs and a screenshot there. `machine.py` is QEMU, `scenarios.py` is
+the list every guest must pass, and each guest (so far `ubuntu.py`) is one module with how
+its image is built and how things are done there. Change `scenarios.py` for what a release
+must do, and only the guest's module for how that system does it.
 
 `desk-gate probe [SECONDS]` prints what the backends read on the machine it is run on
 (sessions, memory, the kernel log, and with a number the idle source) and changes nothing.
@@ -229,7 +242,8 @@ publishes nothing.
 
 1. In one PR: set `version` in `Cargo.toml` (and run `cargo check` so `Cargo.lock`
    follows), and turn `(unreleased)` in `CHANGELOG.md` into the date. Check the README's
-   requirements table and `docs/compatibility.md` still say only what has been run.
+   requirements table and `docs/compatibility.md` still say only what has been run. Run
+   `mise run dist x86_64`, then `mise run test-vm ubuntu --previous <the last release's .deb>`.
 2. Merge, then tag the merge commit `v<version>` on Forgejo and push the tag.
 3. The push mirror carries the tag to GitHub. The workflow stops unless the tag equals
    the crate version and the changelog has a dated section for it. It then runs `check`,

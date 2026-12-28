@@ -19,6 +19,7 @@ it on first use.
 ```sh
 mise run check        # lint and tests; or mise-tasks/check without mise
 mise run test-netns   # the daemon against real nftables, in an unprivileged namespace
+mise run test-vm ubuntu  # a package on a real desktop, in a virtual machine (needs KVM and QEMU)
 ```
 
 The tests need no root and change nothing on the machine. Run `test-netns` after a change
