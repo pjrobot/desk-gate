@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0-rc.8 (unreleased)
+
+- **The Windows program starts on a new Windows.** It needed `VCRUNTIME140.dll`, which comes
+  with other software and not with Windows. Without it the program ended at once and said
+  nothing, and the installer reported success. The C runtime is now part of the program,
+  and an install whose program cannot start fails.
+
 ## 0.2.0-rc.7 (2026-12-28)
 
 0.2.0-rc.6 was tagged and never published: its Windows tests failed to run.

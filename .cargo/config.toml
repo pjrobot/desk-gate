@@ -6,3 +6,9 @@ linker = "rust-lld"
 
 [target.aarch64-unknown-linux-musl]
 linker = "rust-lld"
+
+# The C runtime is part of the program. Linked the usual way it needs
+# VCRUNTIME140.dll, which a new Windows does not have: the program then ends
+# before its first line, and says nothing.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
