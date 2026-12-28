@@ -9,8 +9,9 @@ rem it. A first install starts nothing.
 set "dir=%ProgramW6432%\desk-gate"
 if not exist "%dir%\desk-gate.exe" set "dir=%ProgramFiles%\desk-gate"
 
-"%dir%\desk-gate.exe" service install
-if errorlevel 1 exit /b 1
+rem Not "if errorlevel 1": a program that cannot start at all ends with a
+rem negative number, and that asks for 1 or more.
+"%dir%\desk-gate.exe" service install || exit /b 1
 
 rem PATH is read and written unexpanded, so entries such as %%SystemRoot%% stay
 rem as they are. Setting and clearing a variable afterwards is what tells
