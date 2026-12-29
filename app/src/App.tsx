@@ -119,10 +119,10 @@ export function App() {
   // A page about clients nobody can name any more gives way to the reason why.
   const open = (page === "gated" && !view.gated) || (page === "ports" && !settings) ? null : page;
 
-  // Asked for with each page that shows them, and again when the status names other clients:
-  // the command line can change them too.
+  // Asked for at the start (they say how many are gated) and with each page that shows them, and
+  // again when the status names other clients: the command line can change them too.
   const clients = state.gate?.kind === "status" ? state.gate.status.clients : null;
-  const wanted = open !== null && open !== "history";
+  const wanted = open !== "history";
   // biome-ignore lint/correctness/useExhaustiveDependencies: `clients` is why it asks again.
   useEffect(() => {
     if (!wanted) return;
@@ -134,7 +134,7 @@ export function App() {
     return () => {
       live = false;
     };
-  }, [wanted, clients]);
+  }, [wanted, open, clients]);
   const show = (next: keyof typeof TITLE, row: HTMLElement) => {
     cameFrom.current = row;
     setPage(next);
@@ -157,7 +157,7 @@ export function App() {
         <nav aria-label="More" className="flex flex-col gap-2.5 px-0.5 pb-0.5">
           {view.gated && (
             <PageLink
-              title={`Who is gated (${gatedCount(view.gated)})`}
+              title={`Who is gated (${gatedCount(view.gated, settings)})`}
               onOpen={(row) => show("gated", row)}
             />
           )}

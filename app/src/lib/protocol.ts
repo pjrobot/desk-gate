@@ -76,7 +76,11 @@ export interface NumberValue {
   default: number;
 }
 
-export type DaemonSettings = { file: string } & Record<List, string[]> &
+export type DaemonSettings = {
+  file: string;
+  /** Whether `users` are gated here, or only kept from overriding the gate. */
+  gates_users: boolean;
+} & Record<List, string[]> &
   Record<NumberName, NumberValue>;
 
 export type SettingsChange =

@@ -104,6 +104,8 @@ pub struct Settings {
     pub file: String,
     pub sources: Vec<String>,
     pub users: Vec<String>,
+    /// Whether `users` are gated here, or only kept from overriding the gate.
+    pub gates_users: bool,
     pub ports: Vec<String>,
     pub idle_minutes: Value,
     pub drain_seconds: Value,

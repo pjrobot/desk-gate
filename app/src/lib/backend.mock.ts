@@ -1,7 +1,7 @@
 /**
  * A stand-in for the shell, for a browser: `?scene=<name>` picks what it shows, `&theme=dark`
  * or `light` pins the theme, and `&refuse` makes it turn overrides down as the daemon would
- * for someone who is not at the desk. Its clock stands still, so a screenshot is the same
+ * for someone who is not at the desk. `&windows` is a daemon that can't gate users. Its clock stands still, so a screenshot is the same
  * every time.
  */
 import type { Backend } from "./backend.ts";
@@ -26,7 +26,9 @@ const name = SCENE_NAMES.find((known) => known === asked) ?? ("in_use" satisfies
 let state: AppState = scene(name);
 let startsAtLogin = false;
 let settings: DaemonSettings =
-  name === "nothing_gated" ? { ...SETTINGS, sources: [], users: [] } : SETTINGS;
+  name === "nothing_gated"
+    ? { ...SETTINGS, sources: [], users: [] }
+    : { ...SETTINGS, gates_users: !params.has("windows") };
 const listeners = new Set<(state: AppState) => void>();
 
 function after(action: Action): Gate {

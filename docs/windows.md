@@ -93,6 +93,7 @@ prompt, and one logged-in session), with loopback addresses standing in for the 
 - After the drain time an established connection is cut at its next packet, and the two
   ends are not both told at once.
 - Only remote clients (`sources`) are gated. An account in `users` is refused overrides,
-  and its connections are not gated.
+  and its connections are not gated. So `desk-gate config` and the app add no users here, and the
+  app shows one that is in the file as not gated.
 - There is no GPU-reset cooldown, and nothing is signed.
 - A session that is connected over Remote Desktop and in use counts as the desk.
