@@ -87,7 +87,9 @@ Started a second time, it shows the window of the copy already running.
   from Windows' own search, and Allow and Automatic, chosen in the window with the keyboard,
   let a real client in and kept it out. So did adding and taking out a client there. The icon in
   the tray and its menu were not tried.
-- **Not run:** a mouse click on the icon or its menu, the login entry, any other desktop, macOS.
+- **Starting at login**, in the same virtual machines and Windows 11: it starts in a new session,
+  and does not once it is turned off in the window.
+- **Not run:** a mouse click on the icon or its menu, any other desktop, macOS.
 - **The tray needs a StatusNotifierItem host.** KDE Plasma has one. GNOME needs the
   AppIndicator extension; without it there is no icon, and starting the app again opens the
   window. Whether a host shows the tooltip, and what it does with a left click, is the
