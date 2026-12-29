@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::clock::LocalTime;
-use crate::control::Control;
+use crate::control::{Asked, Control};
 use crate::decide::{Decision, Desk, Inputs, Limits, Reason, Session, Verdict, decide, desk_alone};
 use crate::gpu;
 use crate::platform::{BackendError, Enforcer, GpuFaultProbe, MemoryProbe, Result, SessionProbe};
@@ -47,6 +47,9 @@ pub struct Daemon<E, S, M, G> {
     /// When the table was last put in place for another gate. Its clients'
     /// connections get the whole drain time from then.
     regated: u64,
+    /// What came of the changes made in this pass. Whoever asked hears it
+    /// once the pass is over and `status` shows the change.
+    answers: Vec<(Asked, std::result::Result<(), String>)>,
     time: Box<dyn LocalTime>,
     /// Where the log lines go; the journal, through stdout.
     say: Box<dyn FnMut(&str)>,
@@ -84,6 +87,7 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
             control,
             store: None,
             regated: 0,
+            answers: Vec::new(),
             time,
             say,
             last: None,
@@ -126,8 +130,7 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
             let outcome = match self.make_change(&asked.change, desk, now) {
                 Ok(outcome) => outcome,
                 Err(e) => {
-                    self.control
-                        .answer_change(&asked, Err(format!("the gate failed: {e}")));
+                    self.answers.push((asked, Ok(())));
                     return Err(e);
                 }
             };
@@ -142,7 +145,7 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
                     asked.uid, asked.change
                 )),
             }
-            self.control.answer_change(&asked, outcome.map(|_| ()));
+            self.answers.push((asked, outcome.map(|_| ())));
         }
         Ok(())
     }
@@ -207,6 +210,18 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
     /// One pass. An error means the enforcement could not be put right, and
     /// the daemon should stop: restarting is how it retries.
     pub fn tick(&mut self, now: u64) -> Result<()> {
+        let done = self.pass(now);
+        for (asked, outcome) in std::mem::take(&mut self.answers) {
+            let outcome = match &done {
+                Ok(()) => outcome,
+                Err(e) => Err(format!("the gate failed: {e}")),
+            };
+            self.control.answer_change(&asked, outcome);
+        }
+        done
+    }
+
+    fn pass(&mut self, now: u64) -> Result<()> {
         match self.backends.gpu.last_fault() {
             Ok(seen) => {
                 self.gpu_warned = false;
@@ -1152,6 +1167,30 @@ mod tests {
             list: crate::protocol::List::Sources,
             value: value.to_string(),
         }
+    }
+
+    #[test]
+    fn a_change_is_answered_once_the_status_shows_it() {
+        let mut rig = rig_with_store();
+        rig.in_use();
+        rig.tick(NOW);
+        let root = Peer {
+            uid: 0,
+            administrator: true,
+            connection: 3,
+        };
+        let control = Arc::clone(&rig.control);
+        let daemon = RefCell::new(&mut rig.daemon);
+        let response = control.handle(&add("192.0.2.20"), root, NOW + 1, &|| {
+            let mut daemon = daemon.borrow_mut();
+            daemon.pass(NOW + 1).unwrap();
+            // The pass is over, so `status` names the client, and nobody has
+            // been answered before that.
+            assert_eq!(daemon.answers.len(), 1);
+            daemon.tick(NOW + 1).unwrap();
+            assert!(daemon.answers.is_empty());
+        });
+        assert!(response.ok, "{response:?}");
     }
 
     #[test]
