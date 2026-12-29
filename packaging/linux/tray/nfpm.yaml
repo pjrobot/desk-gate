@@ -54,6 +54,10 @@ contents:
     file_info: { mode: 0644 }
     packager: archlinux
 
+# polkit's pkexec asks for the password a change to the settings may need.
+# Without it the app says what to type instead, so where a package can
+# recommend another, it does no more than that.
+
 # The same libraries under each distribution's names. The rpm asks for the
 # libraries themselves, because Fedora and openSUSE name the packages
 # differently.
@@ -64,16 +68,21 @@ overrides:
       - libc6 (>= ${PKG_GLIBC})
       - libgtk-3-0t64 | libgtk-3-0
       - libwebkit2gtk-4.1-0
+    recommends:
+      - pkexec | policykit-1
   rpm:
     depends:
       - desk-gate
       - libc.so.6(GLIBC_${PKG_GLIBC})(64bit)
       - libgtk-3.so.0()(64bit)
       - libwebkit2gtk-4.1.so.0()(64bit)
+    recommends:
+      - polkit
   archlinux:
     depends:
       - desk-gate
       - gtk3
+      - polkit
       - webkit2gtk-4.1
 
 archlinux:

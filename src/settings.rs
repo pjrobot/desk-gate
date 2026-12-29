@@ -170,7 +170,7 @@ impl Own {
 /// The values a number may be given here. `desk-gate.toml` is not held to
 /// the upper ends: they are there to catch a slip, such as seconds given for
 /// minutes.
-fn in_range(number: Number, value: u64) -> Result<(), String> {
+pub fn in_range(number: Number, value: u64) -> Result<(), String> {
     let (least, most) = match number {
         Number::IdleMinutes => (1, 24 * 60),
         Number::DrainSeconds => (0, 24 * 60 * 60),

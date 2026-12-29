@@ -354,8 +354,12 @@ publishes nothing.
   `src/daemon.rs`), never "everything it doesn't know": the directory is whatever
   `DESK_GATE_RUN` says.
 - **(Tray app) A client only.** It never touches the firewall, holds no privileges, and sends
-  the daemon nothing but `status`, `override` and `auto`. Who may override is the daemon's
-  decision; a refusal is shown in the daemon's words.
+  the daemon nothing but `status`, `override`, `auto`, `settings` and `add`. Who may do what is
+  the daemon's decision; a refusal is shown in the daemon's words.
+- **(Tray app) An administrator's change goes through the system's prompt.** Removing a client
+  or changing a number runs `desk-gate config` through `pkexec` or User Account Control
+  (`elevate.rs`), by absolute path. The app never asks for, sees or keeps a password, and
+  never runs anything else that way.
 - **(Tray app) The protocol's types are not copied.** The shell uses the root crate's. The
   window's TypeScript describes the JSON, and the shared fixtures fail one side's tests when
   the other changes it. A new reason in `src/decide.rs` fails the shell's tests until it is

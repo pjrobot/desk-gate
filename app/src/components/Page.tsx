@@ -50,7 +50,9 @@ export function Page({
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     back.current?.focus();
-    const leave = (event: KeyboardEvent) => event.key === "Escape" && onBack();
+    // Over a dialog, Escape closes the dialog and no more.
+    const leave = (event: KeyboardEvent) =>
+      event.key === "Escape" && !document.querySelector("dialog[open]") && onBack();
     window.addEventListener("keydown", leave);
     return () => window.removeEventListener("keydown", leave);
   }, [onBack]);

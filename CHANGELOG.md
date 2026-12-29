@@ -13,7 +13,7 @@ lets them in when you lock the screen, go idle, log out or switch away.
 - **It fails closed.** If the daemon stops, crashes or hangs, the gated clients are blocked.
 - **Work in flight gets to finish** before an open connection is cut.
 - **A tray app** that shows the gate and lets you overrule it, for Linux on x86_64 and Windows.
-- **`desk-gate config`** adds a client or a port, or changes a number, while the daemon runs.
+- **`desk-gate config`**, or the app, adds a client or a port, or changes a number, while the daemon runs.
 - **`allow`, `block` and `auto`** overrule it, for as long as you say.
 - **Safety rules** hold the gate shut when memory runs low, and for a while after an AMD GPU
   has reset.

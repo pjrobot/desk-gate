@@ -3,17 +3,22 @@
 //!
 //! It is a client of the daemon and nothing more. It holds no privileges and
 //! never touches the firewall; it asks the daemon over the same socket as the
-//! CLI, and the daemon decides whether this user may override. A refusal is
-//! shown in the daemon's own words.
+//! CLI, and the daemon decides what this user may do. A refusal is shown in
+//! the daemon's own words. For a change that only an administrator may make,
+//! the system asks for a password and runs the CLI.
 //!
 //! - [`transport`]: the one place that knows how the daemon is reached.
 //! - [`gate`]: what the app knows about the gate, as plain values.
+//! - [`settings`], [`elevate`]: the daemon's settings, and the changes that
+//!   need an administrator.
 //! - [`menu_text`]: the words in the tray's menu.
 //! - [`tray`], [`window`], [`poller`]: the parts that touch the desktop.
 
+pub mod elevate;
 pub mod gate;
 pub mod menu_text;
 pub mod poller;
+pub mod settings;
 pub mod transport;
 pub mod tray;
 pub mod window;
@@ -39,8 +44,8 @@ const CHANGED: &str = "gate-changed";
 /// reason as text.
 const ACTION_FAILED: &str = "action-failed";
 
-/// What the window may ask for: an override or its end, and nothing else the
-/// protocol has.
+/// What the window may ask of the gate: an override or its end. The settings
+/// are [`settings::Change`].
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Action {
@@ -133,6 +138,25 @@ fn act(app: AppHandle, action: Action) -> Outcome {
     steer(&app, &action.into())
 }
 
+#[tauri::command(async)]
+fn settings() -> settings::Answer {
+    settings::read()
+}
+
+/// On a thread of its own: it waits for as long as a password prompt is open.
+#[tauri::command]
+async fn change_settings(
+    app: AppHandle,
+    change: settings::Change,
+) -> Result<settings::Answer, String> {
+    let answer = tauri::async_runtime::spawn_blocking(move || settings::change(change))
+        .await
+        .map_err(|e| e.to_string())?;
+    // The status names the clients.
+    poller::kick(&app);
+    Ok(answer)
+}
+
 #[tauri::command]
 fn app_info() -> AppInfo {
     AppInfo {
@@ -155,7 +179,13 @@ pub fn run() {
         ))
         .manage(Arc::new(Shared::default()))
         .manage(window::Visible::default())
-        .invoke_handler(tauri::generate_handler![app_state, act, app_info])
+        .invoke_handler(tauri::generate_handler![
+            app_state,
+            act,
+            settings,
+            change_settings,
+            app_info
+        ])
         .on_window_event(|window, event| {
             // Closing the window leaves the app in the tray.
             if let WindowEvent::CloseRequested { api, .. } = event {

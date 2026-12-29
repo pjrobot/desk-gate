@@ -57,7 +57,10 @@ windows-sys = { version = "0.101.0", features = [
     "Win32_System_Services",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_System_Registry",
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 # The firewall tests connect from a chosen source address, which the standard
