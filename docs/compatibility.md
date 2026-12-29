@@ -2,7 +2,7 @@
 
 desk-gate checks real session state, so it only works where that state is available. This page
 is exact about what has been run and what has only been written. "In virtual machines" means
-`mise run test-vm`, with version 0.2.0.
+`mise run test-vm`, with version 0.2.1.
 
 ## At a glance
 
