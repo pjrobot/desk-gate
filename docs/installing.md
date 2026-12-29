@@ -36,7 +36,7 @@ there is none. It enables and starts nothing.
 An upgrade restarts the daemon if it was running. Removing the package stops the daemon,
 deletes its firewall table so that nobody stays gated, and leaves your config.
 
-`desk-gate-tray` installs the app and its menu entry. After an upgrade, quit the app from its
+`desk-gate-tray` installs the app, its menu entry, and a login entry that starts it in the tray. After an upgrade, quit the app from its
 tray menu and open it again to run the new version.
 
 ## Any other distribution: the tarball

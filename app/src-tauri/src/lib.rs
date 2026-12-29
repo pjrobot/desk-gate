@@ -9,10 +9,12 @@
 //! - [`transport`]: the one place that knows how the daemon is reached.
 //! - [`gate`]: what the app knows about the gate, as plain values.
 //! - [`settings`]: the daemon's settings, and changing them.
+//! - [`login`]: starting with the session.
 //! - [`menu_text`]: the words in the tray's menu.
 //! - [`tray`], [`window`], [`poller`]: the parts that touch the desktop.
 
 pub mod gate;
+pub mod login;
 pub mod menu_text;
 pub mod poller;
 pub mod settings;
@@ -156,18 +158,33 @@ fn app_info() -> AppInfo {
     }
 }
 
+#[tauri::command]
+fn starts_at_login(app: AppHandle) -> Result<bool, String> {
+    login::is_on(&app)
+}
+
+#[tauri::command]
+fn set_starts_at_login(app: AppHandle, on: bool) -> Result<(), String> {
+    login::set(&app, on)
+}
+
 pub fn run() {
     let hidden = std::env::args().any(|arg| arg == HIDDEN_ARG);
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // Started a second time, the app shows the window it already has.
-        // That is also the way in on a desktop with no tray.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            window::show(app);
-        }))
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec![HIDDEN_ARG]),
-        ))
+        // That is also the way in on a desktop with no tray. A second login
+        // entry shows nothing.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if !args.iter().any(|arg| arg == HIDDEN_ARG) {
+                window::show(app);
+            }
+        }));
+    #[cfg(not(target_os = "linux"))]
+    let builder = builder.plugin(tauri_plugin_autostart::init(
+        tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+        Some(vec![HIDDEN_ARG]),
+    ));
+    builder
         .manage(Arc::new(Shared::default()))
         .manage(window::Visible::default())
         .invoke_handler(tauri::generate_handler![
@@ -175,7 +192,9 @@ pub fn run() {
             act,
             settings,
             change_settings,
-            app_info
+            app_info,
+            starts_at_login,
+            set_starts_at_login
         ])
         .on_window_event(|window, event| {
             // Closing the window leaves the app in the tray.
@@ -186,6 +205,11 @@ pub fn run() {
         })
         .setup(move |app| {
             let app = app.handle();
+            // On Linux the desktop itself leaves out what was turned off.
+            #[cfg(not(target_os = "linux"))]
+            if hidden && login::is_on(app) == Ok(false) {
+                std::process::exit(0);
+            }
             tray::build(app)?;
             poller::spawn(app)?;
             if !hidden {

@@ -55,6 +55,14 @@ msi:
       # Without this the Start menu and the taskbar show a blank page.
       icon: desk-gate-tray.exe
       description: See whether automated clients may use this desktop's GPU, and let them in or keep them out
+  # Starts it when anyone logs in, in the tray. Someone who turns that off
+  # leaves a note the app reads (app/src-tauri/src/login.rs). The name is the
+  # one the app itself would use.
+  registry:
+    - root: HKLM
+      key: SOFTWARE\Microsoft\Windows\CurrentVersion\Run
+      name: desk-gate-tray
+      value: '"[ProgramFiles64Folder]desk-gate\desk-gate-tray.exe" --hidden'
   upgrade:
     downgrade_error_message: A newer version of desk-gate is already installed.
     # A release candidate and its release have the same numbers, so to Windows

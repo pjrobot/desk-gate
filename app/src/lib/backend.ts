@@ -7,7 +7,6 @@
  */
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import type { Zone } from "./format.ts";
 import type {
   Action,
@@ -49,8 +48,8 @@ const shell: Backend = {
   changeSettings: (change) => invoke<SettingsAnswer>("change_settings", { change }),
   onChange: (handler) => listen<AppState>("gate-changed", (event) => handler(event.payload)),
   onActionFailed: (handler) => listen<string>("action-failed", (event) => handler(event.payload)),
-  startsAtLogin: () => isEnabled(),
-  setStartsAtLogin: (on) => (on ? enable() : disable()),
+  startsAtLogin: () => invoke<boolean>("starts_at_login"),
+  setStartsAtLogin: (on) => invoke<void>("set_starts_at_login", { on }),
   now: () => Math.floor(Date.now() / 1000),
   zone: {},
 };

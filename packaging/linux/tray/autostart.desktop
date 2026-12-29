@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=desk-gate
+Comment=Show the gate in the tray
+Exec=/usr/bin/desk-gate-tray --hidden
+TryExec=/usr/bin/desk-gate-tray
+Icon=desk-gate-tray
+Terminal=false

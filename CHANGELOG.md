@@ -5,6 +5,8 @@ The release candidates' notes are on the
 
 ## 0.2.1 (unreleased)
 
+- The tray app starts when you log in. "Start in the tray when I log in" in its settings turns
+  that off, for you alone.
 - Uninstalling on Linux also ends the agent in sessions that are still logged in.
 
 ## 0.2.0 (2026-12-29)

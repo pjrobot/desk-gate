@@ -466,6 +466,10 @@ class Guest:
         self.unlock()
         self.wait_for_desktop()
 
+    def log_in_anew(self):
+        self.reboot_to_login_screen()
+        self.log_in()
+
     def save_logs(self, directory):
         for name, command in (
             ("desk-gate.log", "type C:\\ProgramData\\desk-gate\\desk-gate.log"),

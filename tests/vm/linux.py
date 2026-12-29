@@ -267,6 +267,9 @@ power_state: {mode: poweroff, timeout: 60}
         time.sleep(3)
         self.vm.press("ret")
 
+    def quit_app(self):
+        self.vm.run("pkill -x desk-gate-tray")
+
     def in_tray(self):
         """Whether the desktop's tray has taken the app's icon; None where the
         desktop has no tray."""
@@ -366,6 +369,10 @@ power_state: {mode: poweroff, timeout: 60}
     def log_in(self):
         self.vm.run(f"{self.autologin_on} && sudo systemctl restart display-manager")
         self.wait_for_desktop()
+
+    def log_in_anew(self):
+        """Ends the session and starts another."""
+        self.log_in()
 
     def save_logs(self, directory):
         for name, command in (
