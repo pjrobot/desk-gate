@@ -107,8 +107,8 @@ journalctl -u desk-gate   # every change, and why
   daemon crashes or hangs, the clients are blocked within a minute.
 - **Work in flight gets to finish.** When the gate shuts, a connection already open has two
   minutes (`drain_seconds`) before it is cut.
-- **Two safety rules come before everything**, `allow` included: too little free memory, and,
-  on AMD GPUs, a pause after the GPU has reset.
+- **Two safety rules come before everything**, `allow` included: too little free memory, and, if
+  you switch it on, a pause after an AMD GPU has reset.
 
 ## What it has run on
 

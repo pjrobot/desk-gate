@@ -3,11 +3,13 @@
 The release candidates' notes are on the
 [releases page](https://github.com/pjrobot/desk-gate/releases).
 
-## 0.2.1 (unreleased)
+## 0.2.1 (2026-12-29)
 
 - The tray app starts when you log in. "Start in the tray when I log in" in its settings turns
   that off, for you alone.
 - Uninstalling on Linux also ends the agent in sessions that are still logged in.
+- The GPU-reset cooldown is off unless you switch it on, in the app's settings or with
+  `desk-gate config set gpu_reset_cooldown_minutes 30`. A config that sets it keeps it.
 
 ## 0.2.0 (2026-12-29)
 

@@ -43,7 +43,7 @@ impl Default for Config {
             poll_seconds: 15,
             min_mem_available_mib: 8192,
             mem_resume_margin_mib: 2048,
-            gpu_reset_cooldown_minutes: 30,
+            gpu_reset_cooldown_minutes: 0,
             open_ttl: 60,
             drain_seconds: 120,
             heartbeat_minutes: 60,
@@ -240,7 +240,7 @@ mod tests {
         let config = Config::parse("").unwrap();
         assert_eq!(config, Config::default());
         assert_eq!(config.ports, [11434]);
-        assert_eq!(config.limits().gpu_cooldown_seconds, 1800);
+        assert_eq!(config.limits().gpu_cooldown_seconds, 0);
     }
 
     #[test]

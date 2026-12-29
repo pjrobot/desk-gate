@@ -127,7 +127,11 @@ impl Desk {
         let run = desk.run.clone();
         let stop = Arc::clone(&desk.stop);
         let toml = run.join("desk-gate.toml");
-        std::fs::write(&toml, "sources = [\"192.0.2.10\"]\ndrain_seconds = 120\n").unwrap();
+        std::fs::write(
+            &toml,
+            "sources = [\"192.0.2.10\"]\ndrain_seconds = 120\ngpu_reset_cooldown_minutes = 30\n",
+        )
+        .unwrap();
         let listener = server::bind(&run).unwrap();
         let (ready, is_ready) = mpsc::channel();
         desk.daemon = Some(std::thread::spawn(move || {
@@ -723,7 +727,7 @@ fn config_changes_the_file_at_once_for_the_user_at_the_desk() {
     assert_eq!(ok(&["config", "get", "idle_minutes"]), "20");
     assert_eq!(
         desk.file("desk-gate.toml").unwrap().trim_end(),
-        "sources = [\"192.0.2.20\"]\ndrain_seconds = 120\nidle_minutes = 20"
+        "sources = [\"192.0.2.20\"]\ndrain_seconds = 120\ngpu_reset_cooldown_minutes = 30\nidle_minutes = 20"
     );
     let bad = desk.gate(&["config", "add", "sources", "somewhere"]);
     assert_eq!(bad.status.code(), Some(1));
