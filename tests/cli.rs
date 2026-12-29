@@ -127,7 +127,11 @@ impl Desk {
         let run = desk.run.clone();
         let stop = Arc::clone(&desk.stop);
         let toml = run.join("desk-gate.toml");
-        std::fs::write(&toml, "sources = [\"192.0.2.10\"]\ndrain_seconds = 120\n").unwrap();
+        std::fs::write(
+            &toml,
+            "sources = [\"192.0.2.10\"]\ndrain_seconds = 120\ngpu_reset_cooldown_minutes = 30\n",
+        )
+        .unwrap();
         let listener = server::bind(&run).unwrap();
         let (ready, is_ready) = mpsc::channel();
         desk.daemon = Some(std::thread::spawn(move || {
