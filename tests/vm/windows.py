@@ -371,7 +371,7 @@ class Guest:
 
     def app_pid(self):
         return int(self.powershell("Get-Process desk-gate-tray -ErrorAction SilentlyContinue"
-                                   " | Select-Object -First 1 -ExpandProperty Id") or 0)
+                                   " | Select-Object -First 1 -ExpandProperty Id; exit 0") or 0)  # none is no failure
 
     def open_app(self):
         """Opens the app as a person does: the Start menu's search, and Enter."""
