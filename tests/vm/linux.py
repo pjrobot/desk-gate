@@ -372,7 +372,11 @@ power_state: {mode: poweroff, timeout: 60}
 
     def log_in_anew(self):
         """Ends the session and starts another."""
-        self.vm.run(self.autologin_off)
+        self.vm.run(f"{self.autologin_off} && sudo systemctl stop display-manager")
+        # A desktop that is still closing keeps the next one from starting.
+        closing = "systemctl --user is-active --quiet graphical-session.target || systemctl --user list-jobs --no-legend | grep -q ."
+        if not wait_until(lambda: self.vm.try_run(closing).returncode != 0, 60, every=1):
+            raise GuestError("the old session did not end")
         self.log_in()
 
     def save_logs(self, directory):
