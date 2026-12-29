@@ -235,8 +235,8 @@ class Run:
         self.check("added in the window: refused at once",
                    wait_until(lambda: not self.vm.ungated_in(), AT_ONCE))
         self.picture("app-added")
-        self.vm.press("tab")
-        self.vm.press("tab")  # past Add, to the button that removes it
+        for _ in range(3):  # Add, the button of the config file's own client, and this one's
+            self.vm.press("tab")
         self.vm.press("spc")
         self.check("removed in the window: it gets in", wait_until(self.vm.ungated_in, AT_ONCE))
         self.check("the config file reads as it did", guest.config() == CONFIG, guest.config())
