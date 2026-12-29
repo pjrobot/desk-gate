@@ -61,8 +61,17 @@ if (Compare-Object $pathBefore ($pathNow | Where-Object { $_ -ne $folder })) {
 }
 if (-not (Test-Path $tray)) { Fail "the tray app is not in $folder" }
 if (-not (Test-Path $shortcut)) { Fail "the tray app is not in the Start menu" }
-$target = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath
-if ($target -and $target -ne $tray) { Fail "the Start menu entry starts $target" }
+# The entry names a component of the installer's, not a path, so Windows
+# Installer is asked which file that is.
+$msi = New-Object -ComObject WindowsInstaller.Installer
+$entry = $msi.GetType().InvokeMember("ShortcutTarget", "GetProperty", $null, $msi, @($shortcut))
+$product, $component = 1, 3 | ForEach-Object {
+    $entry.GetType().InvokeMember("StringData", "GetProperty", $null, $entry, @($_))
+}
+$target = $msi.GetType().InvokeMember("ComponentPath", "GetProperty", $null, $msi, @($product, $component))
+if ($target -ne $tray) { Fail "the Start menu entry starts '$target'" }
+$icon = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).IconLocation -replace ",-?\d+$", ""
+if (-not $icon -or -not (Test-Path $icon)) { Fail "the Start menu entry has no icon ('$icon')" }
 Write-Host "installed: $said, the tray app in the Start menu, service registered and not started, config written, on PATH"
 
 # The service the installer registered starts.
