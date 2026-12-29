@@ -52,6 +52,8 @@ msi:
   shortcuts: # in the Start menu
     - name: desk-gate
       target: /Program Files/desk-gate/desk-gate-tray.exe
+      # Without this the Start menu and the taskbar show a blank page.
+      icon: desk-gate-tray.exe
       description: See whether automated clients may use this desktop's GPU, and let them in or keep them out
   upgrade:
     downgrade_error_message: A newer version of desk-gate is already installed.

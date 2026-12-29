@@ -65,10 +65,13 @@ Started a second time, it shows the window of the copy already running.
 - **Run, on a real desktop:** KDE Plasma (Wayland). The icon registers in the tray, and the
   tooltip, the menu and the window show the daemon's verdict, or that it cannot be reached.
 - **Run, installed from its package in virtual machines** (`mise run test-vm`), on Ubuntu 26.04 and
-  Fedora 45 (GNOME) and Debian 13 and Arch Linux (KDE Plasma). The app was opened from the desktop's own search. Allow and Automatic, chosen in the window
-  with the keyboard, and the choices in the tray's menu let a real client in and kept it out.
+  Fedora 45 (GNOME) and Debian 13 and Arch Linux (KDE Plasma). The app was opened from the
+  desktop's own search. Allow and Automatic, chosen in the window with the keyboard, and the
+  choices in the tray's menu let a real client in and kept it out.
   The menu was driven by the message a tray sends for a click, not with a mouse.
-- **On Windows** it is built and its tests run in CI. It has not been used on a Windows desktop.
+- **Run on Windows 11, installed from the installer in a virtual machine.** The app was opened
+  from Windows' own search, and Allow and Automatic, chosen in the window with the keyboard,
+  let a real client in and kept it out. The icon in the tray and its menu were not tried.
 - **Not run:** a mouse click on the icon or its menu, the login entry, any other desktop, macOS.
 - **The tray needs a StatusNotifierItem host.** KDE Plasma has one. GNOME needs the
   AppIndicator extension; without it there is no icon, and starting the app again opens the
@@ -76,10 +79,9 @@ Started a second time, it shows the window of the copy already running.
   host's choice.
 - **On Linux the app is its own StatusNotifierItem** (the `ksni` crate, over D-Bus), because
   the library Tauri's tray goes through there has no tooltip and reports no clicks. Windows
-  and macOS use Tauri's tray; that half has been compiled and never run.
+  and macOS use Tauri's tray, and nobody has checked that half yet.
 - **On Windows the app asks over the daemon's named pipe.** That end is tested in CI against
-  a stand-in for the daemon. The app has never been started on Windows, and never asked the
-  Windows service anything.
+  a stand-in for the daemon, and against the Windows service in the virtual machine.
 - **The app asks; it is not told.** The protocol has no way to subscribe to changes, so the
   app asks for the status every 2 seconds while the window is open and every 10 while it is
   not.
