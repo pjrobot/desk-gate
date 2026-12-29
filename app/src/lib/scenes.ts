@@ -104,7 +104,7 @@ export const SETTINGS: DaemonSettings = {
   idle_minutes: { value: 10, default: 10 },
   drain_seconds: { value: 60, default: 120 },
   min_mem_available_mib: { value: 8192, default: 8192 },
-  gpu_reset_cooldown_minutes: { value: 30, default: 30 },
+  gpu_reset_cooldown_minutes: { value: 0, default: 0 },
 };
 
 export type SceneName = keyof typeof GATES | "checking";

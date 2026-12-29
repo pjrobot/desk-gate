@@ -19,8 +19,8 @@
       "default": 8192
     },
     "gpu_reset_cooldown_minutes": {
-      "value": 30,
-      "default": 30
+      "value": 0,
+      "default": 0
     }
   }
 }

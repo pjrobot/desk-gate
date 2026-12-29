@@ -8,6 +8,7 @@ The release candidates' notes are on the
 - The tray app starts when you log in. "Start in the tray when I log in" in its settings turns
   that off, for you alone.
 - Uninstalling on Linux also ends the agent in sessions that are still logged in.
+- The GPU-reset cooldown is off by default; switch it on in Settings if you want it.
 
 ## 0.2.0 (2026-12-29)
 

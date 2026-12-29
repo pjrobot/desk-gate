@@ -35,8 +35,8 @@
 
 # Block this long after an amdgpu ring timeout, MES failure or GPU reset in the
 # kernel log; each new event extends it. Takes precedence over `allow`. Other
-# GPUs never trigger it.
-#gpu_reset_cooldown_minutes = 30
+# GPUs never trigger it. Off by default; set a number to turn it on.
+#gpu_reset_cooldown_minutes = 0
 
 # An allow lasts this many seconds unless the daemon renews it, so a daemon
 # that dies or hangs leaves the clients blocked within this time. Must be
