@@ -1244,6 +1244,9 @@ fn run_agent(stay: bool) -> ExitCode {
             }
         };
         waiting_said = false;
+        // Only misses in a row count: one now and one at an upgrade weeks
+        // later are not an uninstall.
+        missing_program_checks = 0;
         let mut ask = |request: &Request| client.ask(request);
         let hello = match agent::hello(&mut ask) {
             Ok(hello) => hello,

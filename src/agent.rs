@@ -318,10 +318,14 @@ mod tests {
     #[test]
     fn an_uninstalled_program_is_missing_but_a_replaced_one_is_not() {
         use std::path::Path;
-        assert!(!installed_path_exists(Path::new(
-            "/usr/bin/desk-gate (deleted)"
-        )));
-        assert!(installed_path_exists(Path::new("/usr/bin/sh")));
+        // This test's own program stands for the file an upgrade put there.
+        let there = std::env::current_exe().unwrap();
+        let gone = there.with_file_name("no-such-program");
+        let deleted =
+            |path: &Path| std::path::PathBuf::from(format!("{} (deleted)", path.display()));
+        assert!(!installed_path_exists(&deleted(&gone)));
+        assert!(installed_path_exists(&deleted(&there)));
+        assert!(installed_path_exists(&there));
         // If /proc cannot identify the executable, do not mistake uncertainty
         // for an uninstall and stop an otherwise healthy session agent.
         assert!(installed_path_exists(Path::new("")));

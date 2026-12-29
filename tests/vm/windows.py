@@ -429,6 +429,10 @@ class Guest:
     def agent_pid(self):
         return int(self.agent("ProcessId") or 0)
 
+    def agent_state(self):
+        """No unit here: the service starts the agents, and it is gone when they are."""
+        return "running" if self.agent_pid() else "stopped"
+
     def agent_is_installed_program(self):
         return self.agent("ExecutablePath") == "C:\\Program Files\\desk-gate\\desk-gate.exe"
 

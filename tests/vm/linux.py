@@ -328,6 +328,10 @@ power_state: {mode: poweroff, timeout: 60}
     def agent_pid(self):
         return int(self.vm.run("systemctl --user show desk-gate-agent -p MainPID --value"))
 
+    def agent_state(self):
+        """What systemd says of the agent's unit: running, failed, auto-restart, ..."""
+        return self.vm.run("systemctl --user show desk-gate-agent -p SubState --value")
+
     def agent_is_installed_program(self):
         """Whether the agent runs the program that is installed now, and not
         one since replaced or removed."""

@@ -285,8 +285,11 @@ class Run:
         self.guest.remove()
         left = self.guest.left_behind()
         self.check("nothing is left behind", not left, ", ".join(left))
-        stopped = wait_until(lambda: not self.guest.agent_pid(), 15)
+        stopped = wait_until(lambda: not self.guest.agent_pid(), 30)
         self.check("the session's agent stopped after uninstall", stopped)
+        # Between two tries it has no process either, so ask systemd as well.
+        state = self.guest.agent_state()
+        self.check("systemd does not try to start it again", state != "auto-restart", state)
         self.check("the config is kept", self.guest.config() == CONFIG)
         self.check("the client gets in, desk in use or not", self.vm.gated_in())
         self.firewall_untouched()
@@ -298,7 +301,7 @@ class Run:
             return
         self.guest.install(self.previous)
         self.guest.start()
-        # The agent of the install that was just removed is still running.
+        # Not one left over from the install that was just removed.
         self.guest.restart_agent()
         self.in_use()
         old = self.vm.run("desk-gate --version")

@@ -3,6 +3,10 @@
 The release candidates' notes are on the
 [releases page](https://github.com/pjrobot/desk-gate/releases).
 
+## 0.2.1 (unreleased)
+
+- Uninstalling on Linux also ends the agent in sessions that are still logged in.
+
 ## 0.2.0 (2026-12-29)
 
 desk-gate keeps automated clients off your desktop's GPU services while you are using it, and
