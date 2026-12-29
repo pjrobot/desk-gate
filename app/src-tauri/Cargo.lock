@@ -715,6 +715,7 @@ dependencies = [
  "serde_json",
  "signal-hook",
  "toml",
+ "toml_edit",
  "wayland-client",
  "wayland-protocols",
  "windows-sys 0.101.0",
@@ -3789,6 +3790,7 @@ dependencies = [
  "indexmap 2.15.0",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

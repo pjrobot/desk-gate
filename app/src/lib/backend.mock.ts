@@ -1,12 +1,20 @@
 /**
  * A stand-in for the shell, for a browser: `?scene=<name>` picks what it shows, `&theme=dark`
  * or `light` pins the theme, and `&refuse` makes it turn overrides down as the daemon would
- * for someone who is not at the desk. Its clock stands still, so a screenshot is the same
+ * for someone who is not at the desk. `&windows` is a daemon that can't gate users. Its clock stands still, so a screenshot is the same
  * every time.
  */
 import type { Backend } from "./backend.ts";
-import type { Action, AppState, Gate, Outcome } from "./protocol.ts";
-import { GATES, NOW, SCENE_NAMES, type SceneName, scene } from "./scenes.ts";
+import type {
+  Action,
+  AppState,
+  DaemonSettings,
+  Gate,
+  Outcome,
+  SettingsAnswer,
+  SettingsChange,
+} from "./protocol.ts";
+import { GATES, NOW, SCENE_NAMES, type SceneName, SETTINGS, scene } from "./scenes.ts";
 
 const params = new URLSearchParams(globalThis.location?.search ?? "");
 const theme = params.get("theme");
@@ -17,6 +25,10 @@ const name = SCENE_NAMES.find((known) => known === asked) ?? ("in_use" satisfies
 
 let state: AppState = scene(name);
 let startsAtLogin = false;
+let settings: DaemonSettings =
+  name === "nothing_gated"
+    ? { ...SETTINGS, sources: [], users: [] }
+    : { ...SETTINGS, gates_users: !params.has("windows") };
 const listeners = new Set<(state: AppState) => void>();
 
 function after(action: Action): Gate {
@@ -50,7 +62,25 @@ async function act(action: Action): Promise<Outcome> {
   return { error: null, state };
 }
 
+async function changeSettings(change: SettingsChange): Promise<SettingsAnswer> {
+  if (params.has("refuse")) {
+    return { error: "root can't be gated", settings };
+  }
+  if (change.change === "set") {
+    const { setting, value } = change;
+    const held = settings[setting];
+    settings = { ...settings, [setting]: { ...held, value: value ?? held.default } };
+  } else {
+    const { list, value } = change;
+    const others = settings[list].filter((entry) => entry !== value);
+    settings = { ...settings, [list]: change.change === "add" ? [...others, value] : others };
+  }
+  return { error: null, settings };
+}
+
 export const mock: Backend = {
+  settings: async () => ({ error: null, settings }),
+  changeSettings,
   appState: async () => state,
   act,
   appInfo: async () => ({ version: "0.0.0-mock", socket: "/run/desk-gate/desk-gate.sock" }),

@@ -33,10 +33,12 @@ trap 'rm -rf "$stage"' EXIT
 cp -R "$tree/." "$stage/"
 cp -R packaging/linux/package "$stage/package"
 config="$PWD/packaging/linux/nfpm.yaml"
+# The one other line: it gives the daemon its config's directory.
+prepare="ExecStartPre=+/usr/bin/install -d -g desk-gate -m 0775 /etc/desk-gate"
 for unit in desk-gate.service desk-gate-agent.service; do
     sed "s|/usr/local/bin/desk-gate |/usr/bin/desk-gate |" "$tree/systemd/$unit" \
         >"$stage/systemd/$unit"
-    if grep '^Exec' "$stage/systemd/$unit" | grep -q -v '=/usr/bin/desk-gate '; then
+    if grep '^Exec' "$stage/systemd/$unit" | grep -v -x -F "$prepare" | grep -q -v '=/usr/bin/desk-gate '; then
         echo "$0: $unit starts something other than /usr/bin/desk-gate after rewriting" >&2
         exit 1
     fi

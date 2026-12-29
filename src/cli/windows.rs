@@ -18,7 +18,6 @@ use windows_sys::Win32::Foundation::ERROR_FAILED_SERVICE_CONTROLLER_CONNECT;
 
 use super::{CommandHelp, Wake, config_path, fail, misuse, run_dir, run_loop};
 use crate::clock::{self, SystemZone};
-use crate::config::Config;
 use crate::control::Control;
 use crate::daemon::{Backends, Daemon, Settings};
 use crate::platform::windows::agents::Agents;
@@ -32,9 +31,9 @@ use crate::platform::windows::{
 use crate::platform::{
     BackendError, IdleSource, MemoryProbe, Result, SessionProbe, close_or_reload,
 };
-use crate::ruleset::Gate;
 use crate::server;
 use crate::session::DeskSession;
+use crate::settings::{Effective, Store};
 
 /// The settings file `service install` writes when there is none.
 const EXAMPLE: &str = include_str!("../../packaging/windows/desk-gate.toml.example");
@@ -59,9 +58,9 @@ fn needs_elevation(what: &str) -> Option<ExitCode> {
     }
 }
 
-/// The settings, and the gate they describe. The file is used only if the
-/// system or an administrator owns it: it says who is gated.
-fn settings() -> std::result::Result<(Config, Gate), String> {
+/// The settings, from `desk-gate.toml`. It is used only if the system or an
+/// administrator owns it: it says who is gated.
+fn settings() -> std::result::Result<Store, String> {
     let file = config_path();
     match secure::trusted(&file) {
         Ok(Some(owner)) if !owner.trusted => {
@@ -74,17 +73,8 @@ fn settings() -> std::result::Result<(Config, Gate), String> {
         Ok(_) => {}
         Err(e) => return Err(format!("{}: {e}", file.display())),
     }
-    let config = Config::load(&file).map_err(|e| e.to_string())?;
-    let gate = Gate {
-        ports: config.ports.clone(),
-        v4: config.sources_v4(),
-        v6: config.sources_v6(),
-        // Local users are not gated on Windows yet.
-        uids: Vec::new(),
-        open_ttl: config.open_ttl,
-        drain_seconds: config.drain_seconds,
-    };
-    Ok((config, gate))
+    // Local users are not gated on Windows yet.
+    Store::load(file, Box::new(identity::resolve), false).map_err(|e| e.to_string())
 }
 
 /// Makes the runtime directory, for administrators alone to change: the
@@ -148,11 +138,16 @@ fn serve(
     wire: impl FnOnce(mpsc::Sender<Wake>) -> std::io::Result<()>,
     mut ticked: impl FnMut(bool),
 ) -> std::result::Result<(), String> {
-    let (config, gate) = settings()?;
+    let store = settings()?;
+    let Effective {
+        config,
+        gate,
+        gated,
+        missing,
+    } = store.effective();
     // Blocked before anything else, and whatever goes wrong below.
     wfp::install(&gate, Keys::installed())
         .map_err(|e| format!("can't load the firewall filters: {e}"))?;
-    let (gated, missing) = identity::resolve(&config.users);
     for user in missing {
         say(&format!(
             "warning: user '{user}' is not an account here; it is ignored until desk-gate is restarted"
@@ -222,7 +217,8 @@ fn serve(
             let say = Arc::clone(say);
             move |line| say(line)
         }),
-    );
+    )
+    .with_store(store);
     daemon
         .start()
         .map_err(|e| format!("can't load the firewall filters: {e}"))?;
@@ -487,7 +483,7 @@ pub(super) fn load() -> ExitCode {
         return refused;
     }
     let gate = match settings() {
-        Ok((_, gate)) => gate,
+        Ok(store) => store.effective().gate,
         Err(e) => return fail(e),
     };
     match wfp::install(&gate, Keys::installed()) {
@@ -503,11 +499,11 @@ pub(super) fn close() -> ExitCode {
     if let Some(refused) = needs_elevation("changing the firewall") {
         return refused;
     }
-    let (config, gate) = match settings() {
-        Ok(loaded) => loaded,
+    let gate = match settings() {
+        Ok(store) => store.effective().gate,
         Err(e) => return fail(e),
     };
-    let drain = Duration::from_secs(config.drain_seconds);
+    let drain = Duration::from_secs(gate.drain_seconds);
     let closed = WfpEnforcer::new(gate, Keys::installed()).and_then(|mut enforcer| {
         close_or_reload(&mut enforcer, drain, &|line| eprintln!("desk-gate: {line}"))
     });
@@ -546,13 +542,15 @@ pub(super) fn probe(command: &CommandHelp, idle_seconds: Option<&String>) -> Exi
         None => None,
     };
     match settings() {
-        Ok((config, _)) => {
+        Ok(store) => {
+            let Effective {
+                config, missing, ..
+            } = store.effective();
             println!(
                 "config: {} (clients: {})",
                 config_path().display(),
                 config.clients()
             );
-            let (_, missing) = identity::resolve(&config.users);
             println!("users not found: {missing:?} (local users are not gated on Windows yet)");
         }
         Err(e) => println!("config: {e}"),

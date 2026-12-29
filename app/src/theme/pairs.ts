@@ -35,6 +35,7 @@ export const PAIRS: readonly Pair[] = [
   text("fg", "sunken", "code, and a typed length"),
   text("muted", "bg", "the label above the lengths"),
   text("muted", "surface", "small print in a section"),
+  text("muted", "raised", "a setting's value, pointed at"),
   text("note", "bg", "since when, and how long an override has left"),
   ...FILLS.map((fill) => text("fg", fill, "a button's label")),
   ...TONES.map((tone) => text(tone, "bg", "the headline")),

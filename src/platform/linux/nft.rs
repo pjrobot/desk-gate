@@ -105,6 +105,11 @@ impl Enforcer for NftEnforcer {
         self.run(&self.gate.load())
     }
 
+    fn regate(&mut self, gate: Gate) -> Result<()> {
+        self.gate = gate;
+        Ok(())
+    }
+
     fn hold_open(&mut self) -> Result<()> {
         self.run(&self.gate.hold_open())
     }

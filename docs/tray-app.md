@@ -7,7 +7,8 @@ desk override it. On Linux it is a package of its own, `desk-gate-tray`, which
 
 It is a client and nothing more. It holds no privileges and never touches the firewall. It
 asks the daemon over the same socket as the command line, and the daemon decides whether this
-user may override: the person whose session is at the desk, or root, and never a gated user.
+user may override: the person whose session is at the desk, or an administrator, and never a
+gated user.
 When the daemon turns a request down, the app shows the daemon's own words.
 
 ## What it shows
@@ -33,8 +34,15 @@ the reason in plain words and since when. A switch says who decides: Allow, Auto
 daemon decides, which is the usual state) or Block. Under it is how long an Allow or a Block
 lasts, up to seven days; picking a length while one is in force changes it, counted from now.
 Below those are three pages, each with a way back: who is gated, the changes seen since the
-app started, and settings (starting at login, the raw status line, the version). Closing the
-window leaves the app in the tray. It is light or dark as the system is.
+app started, and settings. Closing the window leaves the app in the tray. It is light or dark
+as the system is.
+
+**Changing the settings.** "Who is gated" adds a client, by a machine's address or the name of
+a user on this one, and takes one out. Settings has the gated ports, how long counts as idle,
+how long open connections get to finish, the memory to keep free and the wait after a GPU
+reset. A change works at once, with no restart and no password, and is written into
+`desk-gate.toml`, as `desk-gate config` does it. The daemon takes one from whoever may
+override.
 
 ![The window in the light theme](tray-app/window-light.png)
 ![The window in the dark theme](tray-app/window-dark.png)

@@ -2,7 +2,7 @@
  * Looks at the gate for every state the window has, with invented values. The unit tests
  * describe each one, and the mocked backend serves them to a browser for the screenshots.
  */
-import type { AppState, Change, Gate, Status } from "./protocol.ts";
+import type { AppState, Change, DaemonSettings, Gate, Status } from "./protocol.ts";
 
 /** Mon 21 Dec 2026, 18:20 UTC. */
 export const NOW = 1_797_877_200;
@@ -94,6 +94,18 @@ export const GATES = {
     socket: SOCKET,
   },
 } as const satisfies Record<string, Gate>;
+
+export const SETTINGS: DaemonSettings = {
+  file: "/etc/desk-gate/desk-gate.toml",
+  sources: ["192.0.2.10", "2001:db8::10"],
+  users: ["ci-runner"],
+  gates_users: true,
+  ports: ["11434"],
+  idle_minutes: { value: 10, default: 10 },
+  drain_seconds: { value: 60, default: 120 },
+  min_mem_available_mib: { value: 8192, default: 8192 },
+  gpu_reset_cooldown_minutes: { value: 30, default: 30 },
+};
 
 export type SceneName = keyof typeof GATES | "checking";
 

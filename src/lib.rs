@@ -23,6 +23,7 @@ pub mod platform;
 pub mod protocol;
 pub mod ruleset;
 pub mod session;
+pub mod settings;
 pub mod state;
 
 // The program itself: the socket (a named pipe on Windows), the threads and
