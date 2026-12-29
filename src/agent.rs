@@ -112,7 +112,7 @@ pub fn installed_program_exists() -> bool {
     }
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 fn installed_path_exists(exe: &std::path::Path) -> bool {
     let Some(path) = exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) else {
         return true;
