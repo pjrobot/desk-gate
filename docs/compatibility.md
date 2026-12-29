@@ -49,7 +49,7 @@ refused, let in and cut after the drain, and `allow`, `block` and `auto` were fo
 client by address and a local user are also tested against real nftables and TCP, in a network
 namespace on one machine.
 
-**The GPU-reset cooldown** reads amdgpu's kernel log lines, with `journalctl`. On other GPUs it
+**The GPU-reset cooldown**, off unless you switch it on, reads amdgpu's kernel log lines, with `journalctl`. On other GPUs it
 never triggers, and everything else works.
 
 **Packages.** The x86_64 `.deb`, `.rpm` and Arch packages have been installed, upgraded and

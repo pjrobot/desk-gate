@@ -1315,6 +1315,11 @@ fn run_agent(stay: bool) -> ExitCode {
     }
 }
 
+/// How far back `probe` looks for a GPU fault. The cooldown is no guide: it is
+/// usually off.
+#[cfg(not(windows))]
+const PROBE_LOOK_BACK_SECONDS: u64 = 24 * 60 * 60;
+
 #[cfg(not(windows))]
 /// Shows what the backends read on this machine, changing nothing: for
 /// checking a new desktop or distribution before trusting the gate on it.
@@ -1331,9 +1336,6 @@ fn probe(command: &CommandHelp, idle_seconds: Option<&String>) -> ExitCode {
     };
     let time = SystemZone::new();
     let effective = store().map(|store| store.effective());
-    let cooldown = effective.as_ref().map_or(1800, |effective| {
-        effective.config.limits().gpu_cooldown_seconds
-    });
     match effective {
         Ok(Effective {
             config,
@@ -1372,12 +1374,12 @@ fn probe(command: &CommandHelp, idle_seconds: Option<&String>) -> ExitCode {
         }
         Err(e) => println!("sessions: unreadable ({e})"),
     }
-    match KernelLog::new(cooldown, Arc::new(|| ())).last_fault() {
+    match KernelLog::new(PROBE_LOOK_BACK_SECONDS, Arc::new(|| ())).last_fault() {
         Ok(Some(at)) => println!(
             "kernel log: readable; last amdgpu fault at {}",
             time.day_hhmm(at as u64)
         ),
-        Ok(None) => println!("kernel log: readable; no amdgpu fault within the cooldown"),
+        Ok(None) => println!("kernel log: readable; no amdgpu fault in the last day"),
         Err(e) => println!("kernel log: unavailable ({e})"),
     }
     let Some(seconds) = idle_seconds else {
