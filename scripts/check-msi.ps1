@@ -62,13 +62,16 @@ if (Compare-Object $pathBefore ($pathNow | Where-Object { $_ -ne $folder })) {
 if (-not (Test-Path $tray)) { Fail "the tray app is not in $folder" }
 if (-not (Test-Path $shortcut)) { Fail "the tray app is not in the Start menu" }
 # The entry names a component of the installer's, not a path, so Windows
-# Installer is asked which file that is.
+# Installer is asked which file that is. It takes only plain values, hence the casts:
+# what comes out of a command or a pipeline is wrapped.
 $windowsInstaller = New-Object -ComObject WindowsInstaller.Installer
-$entry = $windowsInstaller.GetType().InvokeMember("ShortcutTarget", "GetProperty", $null, $windowsInstaller, @($shortcut))
-$product, $component = 1, 3 | ForEach-Object {
-    $entry.GetType().InvokeMember("StringData", "GetProperty", $null, $entry, @($_))
+function Get-Property($object, $name, [object[]]$arguments) {
+    $object.GetType().InvokeMember($name, "GetProperty", $null, $object, $arguments)
 }
-$target = $windowsInstaller.GetType().InvokeMember("ComponentPath", "GetProperty", $null, $windowsInstaller, @($product, $component))
+$entry = Get-Property $windowsInstaller "ShortcutTarget" @([string]$shortcut)
+$product = Get-Property $entry "StringData" @([int]1)
+$component = Get-Property $entry "StringData" @([int]3)
+$target = Get-Property $windowsInstaller "ComponentPath" @([string]$product, [string]$component)
 if ($target -ne $tray) { Fail "the Start menu entry starts '$target'" }
 $icon = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).IconLocation -replace ",-?\d+$", ""
 if (-not $icon -or -not (Test-Path $icon)) { Fail "the Start menu entry has no icon ('$icon')" }
