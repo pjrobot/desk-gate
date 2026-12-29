@@ -383,6 +383,13 @@ class Guest:
         time.sleep(4)
         self.vm.press("ret")
 
+    def make_administrator(self):
+        """The desk's user is one already."""
+
+    def approve(self):
+        """Answers User Account Control's prompt, which starts out on No."""
+        self.vm.press("alt", "y")
+
     def quit_app(self):
         self.vm.run("taskkill /F /IM desk-gate-tray.exe")
 

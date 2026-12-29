@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import type { SettingsChange } from "@/lib/protocol.ts";
 import type { Listed, Typed } from "@/lib/settings.ts";
 import { Button } from "./Button.tsx";
@@ -39,6 +39,7 @@ export function EditableList({
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
   const id = useId();
   const noteId = useId();
 
@@ -54,11 +55,14 @@ export function EditableList({
     setProblem(error);
     if (error === null) setText("");
   };
-  const remove = async ({ list, value }: Listed) => {
+  const remove = async ({ list, value }: Listed, button: HTMLElement) => {
+    if (busy) return;
     setProblem(null);
     setRemoving(true);
     setProblem(await onChange({ change: "remove", list, value }));
     setRemoving(false);
+    // Its button goes with an entry: on to what is always there.
+    requestAnimationFrame(() => button.isConnected || field.current?.focus());
   };
 
   return (
@@ -69,6 +73,7 @@ export function EditableList({
         </label>
         <div className="flex gap-3">
           <input
+            ref={field}
             id={id}
             type="text"
             autoComplete="off"
@@ -115,8 +120,9 @@ export function EditableList({
                     className="size-7 min-h-7"
                     aria-label={`Remove ${entry.value}`}
                     title={`Remove ${entry.value}`}
-                    disabled={busy}
-                    onClick={() => remove(entry)}
+                    // Not `disabled`, which would drop the focus while the password is asked for.
+                    aria-disabled={busy}
+                    onClick={(event) => remove(entry, event.currentTarget)}
                   >
                     <svg
                       viewBox="0 0 7 7"

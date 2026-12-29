@@ -268,6 +268,16 @@ power_state: {mode: poweroff, timeout: 60}
         time.sleep(3)
         self.vm.press("ret")
 
+    def make_administrator(self):
+        """Puts the desk's user in the group whose members polkit asks for their own password,
+        as an installer does for the first user."""
+        self.vm.run("sudo usermod -aG \"$(getent group sudo wheel | head -n 1 | cut -d: -f1)\" " + USER)
+
+    def approve(self):
+        """Answers polkit's prompt."""
+        self.vm.type(PASSWORD)
+        self.vm.press("ret")
+
     def in_tray(self):
         """Whether the desktop's tray has taken the app's icon; None where the
         desktop has no tray."""

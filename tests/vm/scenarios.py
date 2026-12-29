@@ -196,6 +196,7 @@ class Run:
         self.vm.press("tab")
         self.vm.press("spc")
         self.becomes("Automatic in the window: refused again", False, AT_ONCE)
+        self.edits_in_the_app()
         if guest.has_app:
             print("note: here the icon in the tray and its menu are not tried", flush=True)
             guest.quit_app()
@@ -219,6 +220,37 @@ class Run:
         self.check("Quit ends it", wait_until(lambda: not guest.app_pid(), 5))
         guest.remove_app()
         self.check("removed, it leaves desk-gate running", not guest.app_installed() and self.status().get("running"))
+
+    def edits_in_the_app(self):
+        """Gates a client in the window and takes it out again. The focus is on Automatic."""
+        guest = self.guest
+        self.check("before: a client nobody listed gets in", self.vm.ungated_in())
+        guest.make_administrator()
+        for _ in range(7):  # Block, the five lengths, and the row that leads to the page
+            self.vm.press("tab")
+        self.vm.press("spc")
+        time.sleep(1)
+        self.vm.press("tab")  # from Back to the field
+        for letter in machine.UNGATED:
+            self.vm.press("dot" if letter == "." else letter)
+        self.vm.press("ret")
+        self.check("added in the window, with no password: refused at once",
+                   wait_until(lambda: not self.vm.ungated_in(), AT_ONCE))
+        self.picture("app-added")
+        self.vm.press("tab")
+        self.vm.press("tab")  # past Add, to the button that removes it
+        self.vm.press("spc")
+        time.sleep(4)
+        self.picture("app-prompt")
+        self.vm.press("esc")
+        time.sleep(2)
+        self.check("the system's prompt closed: still refused", not self.vm.ungated_in())
+        self.vm.press("spc")
+        time.sleep(4)
+        guest.approve()
+        self.check("removed, with an administrator's consent: it gets in", wait_until(self.vm.ungated_in, 10))
+        self.check("the config file is untouched", guest.config() == CONFIG)
+        self.picture("app-removed")
 
     def fails_closed(self):
         """A daemon that dies or hangs"""
