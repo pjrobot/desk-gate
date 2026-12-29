@@ -24,7 +24,7 @@ const asked = params.get("scene") ?? "in_use";
 const name = SCENE_NAMES.find((known) => known === asked) ?? ("in_use" satisfies SceneName);
 
 let state: AppState = scene(name);
-let startsAtLogin = false;
+let startsAtLogin = true;
 let settings: DaemonSettings =
   name === "nothing_gated"
     ? { ...SETTINGS, sources: [], users: [] }

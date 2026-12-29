@@ -205,6 +205,7 @@ class Run:
         if guest.has_app:
             print("note: here the icon in the tray and its menu are not tried", flush=True)
             guest.quit_app()
+            self.starts_at_login()
             return
         tray = guest.in_tray()
         if tray is None:
@@ -223,6 +224,7 @@ class Run:
         guest.unlock()
         guest.choose("Quit")
         self.check("Quit ends it", wait_until(lambda: not guest.app_pid(), 5))
+        self.starts_at_login()
         guest.remove_app()
         self.check("removed, it leaves desk-gate running", not guest.app_installed() and self.status().get("running"))
 
@@ -247,6 +249,29 @@ class Run:
         self.check("removed in the window: it gets in", wait_until(self.vm.ungated_in, AT_ONCE))
         self.check("the config file reads as it did", guest.config() == CONFIG, guest.config())
         self.picture("app-removed")
+
+    def starts_at_login(self):
+        """Logs in anew, turns starting at login off in the window, and logs in once more."""
+        guest = self.guest
+        guest.log_in_anew()
+        self.check("it starts by itself at login", wait_until(guest.app_pid, 60))
+        time.sleep(4)
+        self.picture("app-at-login")
+        guest.open_app()
+        time.sleep(4)
+        for _ in range(11):  # the switch, the five lengths, and the three rows; the last is Settings
+            self.vm.press("tab")
+        self.vm.press("spc")
+        time.sleep(1)
+        self.vm.press("tab")  # from Back to the tick box
+        self.vm.press("spc")
+        time.sleep(1)
+        self.picture("app-login-off")
+        guest.quit_app()
+        guest.log_in_anew()
+        time.sleep(30)  # longer than it took above
+        self.check("turned off in the window, it does not", not guest.app_pid())
+        self.in_use()
 
     def fails_closed(self):
         """A daemon that dies or hangs"""
@@ -285,8 +310,11 @@ class Run:
         self.guest.remove()
         left = self.guest.left_behind()
         self.check("nothing is left behind", not left, ", ".join(left))
-        if self.guest.agent_pid():
-            print("note: the session's agent goes on running, to no effect, until logout", flush=True)
+        stopped = wait_until(lambda: not self.guest.agent_pid(), 30)
+        self.check("the session's agent stopped after uninstall", stopped)
+        # Between two tries it has no process either, so ask systemd as well.
+        state = self.guest.agent_state()
+        self.check("systemd does not try to start it again", state != "auto-restart", state)
         self.check("the config is kept", self.guest.config() == CONFIG)
         self.check("the client gets in, desk in use or not", self.vm.gated_in())
         self.firewall_untouched()
@@ -298,7 +326,7 @@ class Run:
             return
         self.guest.install(self.previous)
         self.guest.start()
-        # The agent of the install that was just removed is still running.
+        # Not one left over from the install that was just removed.
         self.guest.restart_agent()
         self.in_use()
         old = self.vm.run("desk-gate --version")

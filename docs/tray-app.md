@@ -37,6 +37,11 @@ Below those are three pages, each with a way back: who is gated, the changes see
 app started, and settings. Closing the window leaves the app in the tray. It is light or dark
 as the system is.
 
+**At login** the installed app starts by itself, in the tray and with no window, for everyone
+who uses the machine. "Start in the tray when I log in" in its settings turns that off for you
+alone, and on Linux so does your desktop's own list of login programs. One you built yourself
+starts at login only once you turn the setting on.
+
 **Changing the settings.** "Who is gated" adds a client, by a machine's address or the name of
 a user on this one, and takes one out. Settings has the gated ports, how long counts as idle,
 how long open connections get to finish, the memory to keep free and the wait after a GPU
@@ -82,7 +87,9 @@ Started a second time, it shows the window of the copy already running.
   from Windows' own search, and Allow and Automatic, chosen in the window with the keyboard,
   let a real client in and kept it out. So did adding and taking out a client there. The icon in
   the tray and its menu were not tried.
-- **Not run:** a mouse click on the icon or its menu, the login entry, any other desktop, macOS.
+- **Starting at login**, in the same virtual machines and Windows 11: it starts in a new session,
+  and does not once it is turned off in the window.
+- **Not run:** a mouse click on the icon or its menu, any other desktop, macOS.
 - **The tray needs a StatusNotifierItem host.** KDE Plasma has one. GNOME needs the
   AppIndicator extension; without it there is no icon, and starting the app again opens the
   window. Whether a host shows the tooltip, and what it does with a left click, is the

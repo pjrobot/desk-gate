@@ -75,7 +75,11 @@ $target = Get-Property $windowsInstaller "ComponentPath" @([string]$product, [st
 if ($target -ne $tray) { Fail "the Start menu entry starts '$target'" }
 $icon = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).IconLocation -replace ",-?\d+$", ""
 if (-not $icon -or -not (Test-Path $icon)) { Fail "the Start menu entry has no icon ('$icon')" }
-Write-Host "installed: $said, the tray app in the Start menu, service registered and not started, config written, on PATH"
+function Get-LoginEntry {
+    (Get-Item 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run').GetValue('desk-gate-tray')
+}
+if ((Get-LoginEntry) -ne "`"$tray`" --hidden") { Fail "at login it would start '$(Get-LoginEntry)'" }
+Write-Host "installed: $said, the tray app in the Start menu and at login, service registered and not started, config written, on PATH"
 
 # The service the installer registered starts.
 & $installed service start
@@ -100,6 +104,7 @@ Write-Host "reinstalled over a running service: running again, config untouched"
 Invoke-Installer @("/x", "`"$msiPath`"", "/qn", "/norestart", "/l*v", "`"$logs\msi-uninstall.log`"") "the uninstall"
 if (Test-Path $installed) { Fail "the uninstall left the program behind" }
 if ((Test-Path $tray) -or (Test-Path $shortcut)) { Fail "the uninstall left the tray app behind" }
+if (Get-LoginEntry) { Fail "the uninstall left the login entry behind" }
 if (Test-Service) { Fail "the uninstall left the service behind" }
 if (-not (Test-Path $config)) { Fail "the uninstall removed the config" }
 if (Compare-Object $pathBefore (Get-MachinePath)) { Fail "the machine's PATH is not what it was before the install" }

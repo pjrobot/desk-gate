@@ -16,6 +16,8 @@ ExecStart=/usr/local/bin/desk-gate agent
 # to learn about idle; it waits by itself for a daemon that isn't up yet.
 Restart=always
 RestartSec=5
+# 78 means the package was removed while this session's agent was running.
+RestartPreventExitStatus=78
 # It needs the session's Wayland or X socket and bus, and the daemon's
 # socket: Unix sockets only, and no privileges.
 NoNewPrivileges=yes

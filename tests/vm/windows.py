@@ -371,7 +371,7 @@ class Guest:
 
     def app_pid(self):
         return int(self.powershell("Get-Process desk-gate-tray -ErrorAction SilentlyContinue"
-                                   " | Select-Object -First 1 -ExpandProperty Id") or 0)
+                                   " | Select-Object -First 1 -ExpandProperty Id; exit 0") or 0)  # none is no failure
 
     def open_app(self):
         """Opens the app as a person does: the Start menu's search, and Enter."""
@@ -429,6 +429,10 @@ class Guest:
     def agent_pid(self):
         return int(self.agent("ProcessId") or 0)
 
+    def agent_state(self):
+        """No unit here: the service starts the agents, and it is gone when they are."""
+        return "running" if self.agent_pid() else "stopped"
+
     def agent_is_installed_program(self):
         return self.agent("ExecutablePath") == "C:\\Program Files\\desk-gate\\desk-gate.exe"
 
@@ -461,6 +465,10 @@ class Guest:
         time.sleep(5)
         self.unlock()
         self.wait_for_desktop()
+
+    def log_in_anew(self):
+        self.reboot_to_login_screen()
+        self.log_in()
 
     def save_logs(self, directory):
         for name, command in (

@@ -36,7 +36,7 @@ stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/icons"
 cp "$program" "$stage/desk-gate-tray"
-cp packaging/linux/tray/desk-gate-tray.desktop LICENSE "$stage/"
+cp packaging/linux/tray/desk-gate-tray.desktop packaging/linux/tray/autostart.desktop LICENSE "$stage/"
 for icon in 32x32 128x128 128x128@2x icon; do
     cp "app/src-tauri/icons/$icon.png" "$stage/icons/"
 done

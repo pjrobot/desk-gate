@@ -96,6 +96,30 @@ fn link_says_deleted(exe: &std::path::Path) -> bool {
     exe.as_os_str().to_string_lossy().ends_with(" (deleted)")
 }
 
+/// Whether an installed copy remains at the path this process was started
+/// from. Linux keeps the running inode alive after package removal, but marks
+/// `/proc/self/exe` as deleted; an upgrade instead leaves a new file there.
+pub fn installed_program_exists() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_link("/proc/self/exe")
+            .map(|exe| installed_path_exists(&exe))
+            .unwrap_or(true)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn installed_path_exists(exe: &std::path::Path) -> bool {
+    let Some(path) = exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) else {
+        return true;
+    };
+    std::path::Path::new(path).exists()
+}
+
 /// Reports `source`'s state to the daemon, through `ask`, until one of them
 /// fails. `say` gets a line whenever the daemon's answer changes (a refusal
 /// while someone else has the desk, say), not on every repeat.
@@ -288,5 +312,22 @@ mod tests {
             "/usr/local/bin/desk-gate (deleted)"
         )));
         assert!(!link_says_deleted(Path::new("/usr/bin/desk-gate")));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_uninstalled_program_is_missing_but_a_replaced_one_is_not() {
+        use std::path::Path;
+        // This test's own program stands for the file an upgrade put there.
+        let there = std::env::current_exe().unwrap();
+        let gone = there.with_file_name("no-such-program");
+        let deleted =
+            |path: &Path| std::path::PathBuf::from(format!("{} (deleted)", path.display()));
+        assert!(!installed_path_exists(&deleted(&gone)));
+        assert!(installed_path_exists(&deleted(&there)));
+        assert!(installed_path_exists(&there));
+        // If /proc cannot identify the executable, do not mistake uncertainty
+        // for an uninstall and stop an otherwise healthy session agent.
+        assert!(installed_path_exists(Path::new("")));
     }
 }

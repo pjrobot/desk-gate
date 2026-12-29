@@ -29,6 +29,12 @@ contents:
   - src: desk-gate-tray.desktop
     dst: /usr/share/applications/desk-gate-tray.desktop
     file_info: { mode: 0644 }
+  # Starts it with every graphical session, in the tray. Someone who turns that
+  # off gets an entry of their own that says so (app/src-tauri/src/login.rs).
+  - src: autostart.desktop
+    dst: /etc/xdg/autostart/desk-gate-tray.desktop
+    type: config|noreplace
+    file_info: { mode: 0644 }
   - src: icons/32x32.png
     dst: /usr/share/icons/hicolor/32x32/apps/desk-gate-tray.png
     file_info: { mode: 0644 }

@@ -102,6 +102,7 @@ said="$(/usr/bin/desk-gate-tray --version)" || fail "the app does not start: $(l
 [ "$said" = "desk-gate-tray $VERSION" ] || fail "--version says \"$said\", not $VERSION"
 entry=/usr/share/applications/desk-gate-tray.desktop
 grep -q "^Exec=/usr/bin/desk-gate-tray$" "$entry" || fail "$entry does not start the app"
+grep -q "^Exec=/usr/bin/desk-gate-tray --hidden$" /etc/xdg/autostart/desk-gate-tray.desktop || fail "it does not start at login"
 for size in 32 128 256 512; do
     [ -s "/usr/share/icons/hicolor/${size}x$size/apps/desk-gate-tray.png" ] || fail "the $size pixel icon is missing"
 done
