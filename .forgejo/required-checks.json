@@ -1,1 +1,1 @@
-{"checks": ["CI / check (pull_request)"]}
+{"checks": ["CI / check (pull_request)", "CI / app (pull_request)", "CI / github (pull_request)"]}

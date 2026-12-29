@@ -3,7 +3,7 @@
 The release candidates' notes are on the
 [releases page](https://github.com/pjrobot/desk-gate/releases).
 
-## 0.2.0 (2026-12-28)
+## 0.2.0 (2026-12-29)
 
 desk-gate keeps automated clients off your desktop's GPU services while you are using it, and
 lets them in when you lock the screen, go idle, log out or switch away.
@@ -12,12 +12,16 @@ lets them in when you lock the screen, go idle, log out or switch away.
   local users, on the ports you choose. Nobody else is affected.
 - **It fails closed.** If the daemon stops, crashes or hangs, the gated clients are blocked.
 - **Work in flight gets to finish** before an open connection is cut.
+- **A tray app** that shows the gate and lets you overrule it, for Linux on x86_64 and Windows.
+- **Settings changed while it runs**, in the app or with `desk-gate config`, and kept in
+  `desk-gate.toml` with your comments.
 - **`allow`, `block` and `auto`** overrule it, for as long as you say.
 - **Safety rules** hold the gate shut when memory runs low, and for a while after an AMD GPU
   has reset.
 - **Idle detection** on KDE Plasma and GNOME, which respects a playing video or a call.
 - **For other tools**: a state file, `status --json`, and a systemd unit that is ready only once
   the gate is in place.
+- **`install.sh`**, which picks, checks and installs the right packages.
 - **Packages** for Debian and Ubuntu, Fedora and openSUSE, and Arch, and a tarball for the rest,
   for x86_64 and aarch64.
 - **A Windows preview**, not signed. It does not gate local users or watch for GPU resets.

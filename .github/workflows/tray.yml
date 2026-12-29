@@ -1,0 +1,86 @@
+name: Tray app
+
+# The tray app's Linux packages, built and then installed on four
+# distributions. CI and the release both call this. It leaves one artifact in
+# the run that called it, desk-gate-tray-linux. (On Windows the app is part of
+# the installer: see windows.yml.)
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  # In the same pinned Debian 12 image as `app` in ci.yml. The program runs on
+  # any system with a glibc at least as new as the one it was built with, so
+  # the image is an old one on purpose.
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: node:24.24.0-bookworm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that the image's Node is the pinned one
+        run: test "$(node --version)" = "v$(cat app/.node-version)"
+
+      - name: Enable the pinned pnpm
+        run: corepack enable
+
+      - name: Install the webview's development packages
+        run: scripts/install-webview-deps.sh
+
+      - name: Install the Rust toolchain
+        run: |
+          scripts/install-rust.sh "$RUNNER_TEMP/rust"
+          echo "$RUNNER_TEMP/rust/cargo/bin" >> "$GITHUB_PATH"
+          echo "RUSTUP_HOME=$RUNNER_TEMP/rust/rustup" >> "$GITHUB_ENV"
+          echo "CARGO_HOME=$RUNNER_TEMP/rust/cargo" >> "$GITHUB_ENV"
+
+      - name: Install nfpm (with the other pinned tools)
+        run: |
+          scripts/install-ci-tools.sh "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+
+      - name: Build the app and its packages
+        run: mise-tasks/dist-app
+
+      - name: Keep the packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: desk-gate-tray-linux
+          path: target/dist/desk-gate-tray-linux-*
+          if-no-files-found: error
+          retention-days: 14
+
+  # Installed for real, beside desk-gate's own package, in containers.
+  check:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install nfpm (with the other pinned tools)
+        run: |
+          scripts/install-ci-tools.sh "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+
+      - name: Install the Rust toolchain
+        run: |
+          scripts/install-rust.sh "$RUNNER_TEMP/rust"
+          echo "$RUNNER_TEMP/rust/cargo/bin" >> "$GITHUB_PATH"
+          echo "RUSTUP_HOME=$RUNNER_TEMP/rust/rustup" >> "$GITHUB_ENV"
+          echo "CARGO_HOME=$RUNNER_TEMP/rust/cargo" >> "$GITHUB_ENV"
+
+      - name: Build desk-gate's own packages
+        run: mise-tasks/dist x86_64
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: desk-gate-tray-linux
+          path: target/dist
+
+      - name: Install and remove the packages
+        run: scripts/check-packages.sh

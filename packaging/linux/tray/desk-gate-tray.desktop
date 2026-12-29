@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=desk-gate
+GenericName=GPU gate
+Comment=See whether automated clients may use this desktop's GPU, and let them in or keep them out
+Exec=/usr/bin/desk-gate-tray
+Icon=desk-gate-tray
+Terminal=false
+Categories=Utility;
+Keywords=gate;gpu;ollama;tray;
+StartupWMClass=desk-gate-tray

@@ -54,8 +54,11 @@ never triggers, and everything else works.
 
 **Packages.** The x86_64 `.deb`, `.rpm` and Arch packages have been installed, upgraded and
 removed on the four running desktops in virtual machines. Before each release they are also
-installed and removed in Debian, Fedora and Arch containers. openSUSE and the aarch64 packages
-are untested.
+installed and removed in Debian, Fedora and Arch containers. On openSUSE
+Tumbleweed they have only been installed and removed, in a container. The aarch64 packages are
+untested.
+
+**The tray app** has [its own list](tray-app.md#what-has-and-has-not-been-run).
 
 ## Trying it somewhere new
 

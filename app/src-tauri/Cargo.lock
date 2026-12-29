@@ -715,6 +715,7 @@ dependencies = [
  "serde_json",
  "signal-hook",
  "toml",
+ "toml_edit",
  "wayland-client",
  "wayland-protocols",
  "windows-sys 0.101.0",
@@ -725,7 +726,7 @@ dependencies = [
 
 [[package]]
 name = "desk-gate-tray"
-version = "0.2.0-alpha.1"
+version = "0.2.0"
 dependencies = [
  "desk-gate",
  "ksni",
@@ -3789,6 +3790,7 @@ dependencies = [
  "indexmap 2.15.0",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

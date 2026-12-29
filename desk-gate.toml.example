@@ -1,7 +1,8 @@
 # /etc/desk-gate/desk-gate.toml: read by the desk-gate daemon when it starts.
 # Every setting is optional; the value shown is the built-in default. A
 # setting the daemon doesn't know is an error, so a misspelling is noticed.
-# Restart the daemon after changing this file.
+# Restart the daemon after changing this file. `desk-gate config` and the tray
+# app change it for you, with no restart.
 
 # TCP ports to gate. 11434 is Ollama's; add any other GPU service the same
 # clients use (llama.cpp's server, a machine-learning worker).

@@ -169,6 +169,8 @@ def answers():
 
 class Guest:
     slug, title, desktop = "windows-11", "Windows 11", "the Windows desktop"
+    app_package = None  # the app is in the installer
+    has_app = True
     package = "desk-gate-windows-x86_64.msi"
     user = USER
     gates_accounts = False  # `users` are refused overrides here, and nothing else
@@ -364,6 +366,25 @@ class Guest:
         for product in self.products():
             self.installer("/x " + product)
 
+    def app_installed(self):
+        return self.powershell("Test-Path 'C:\\Program Files\\desk-gate\\desk-gate-tray.exe'") == "True"
+
+    def app_pid(self):
+        return int(self.powershell("Get-Process desk-gate-tray -ErrorAction SilentlyContinue"
+                                   " | Select-Object -First 1 -ExpandProperty Id") or 0)
+
+    def open_app(self):
+        """Opens the app as a person does: the Start menu's search, and Enter."""
+        self.vm.press("meta_l")
+        time.sleep(2)
+        for key in ("d", "e", "s", "k", "minus", "g", "a", "t", "e"):
+            self.vm.press(key)
+        time.sleep(4)
+        self.vm.press("ret")
+
+    def quit_app(self):
+        self.vm.run("taskkill /F /IM desk-gate-tray.exe")
+
     def configure(self, text):
         path = os.path.join(self.vm.work, "desk-gate.toml")
         with open(path, "w") as f:
@@ -379,6 +400,8 @@ class Guest:
     def left_behind(self):
         looks = {
             "the program": "Test-Path 'C:\\Program Files\\desk-gate\\desk-gate.exe'",
+            "the tray app": "Test-Path 'C:\\Program Files\\desk-gate\\desk-gate-tray.exe'",
+            "its Start menu entry": "Test-Path 'C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\desk-gate.lnk'",
             "the service": "[bool](Get-Service desk-gate -ErrorAction SilentlyContinue)",
             "the installer's entry": "[bool](Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'"
                                      " | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'desk-gate' })",

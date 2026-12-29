@@ -4,6 +4,7 @@
 # noticed. Restart the service after changing this file:
 #   desk-gate service stop
 #   desk-gate service start
+# `desk-gate config` and the tray app change it for you, with no restart.
 
 # TCP ports to gate. 11434 is Ollama's; add any other GPU service the same
 # clients use (llama.cpp's server, a machine-learning worker).

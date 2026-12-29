@@ -1,19 +1,22 @@
 #!/bin/sh
-# Build desk-gate's Windows installer (an MSI) around a desk-gate.exe built
-# on Windows. nfpm writes the MSI itself, so this runs on Linux, with the
+# Build desk-gate's Windows installer (an MSI) around the desk-gate.exe and
+# desk-gate-tray.exe built on Windows. nfpm writes the MSI itself, so this runs on Linux, with the
 # same pinned nfpm that makes the Linux packages
 # (scripts/install-ci-tools.sh). What goes where is
 # packaging/windows/nfpm.yaml.
 #
-# Usage: scripts/package-msi.sh EXE OUTDIR
+# Usage: scripts/package-msi.sh EXE TRAY_EXE OUTDIR
 #
 # Makes OUTDIR/desk-gate-windows-x86_64.msi and its SHA-256 beside it. Like
 # the other release files, the name carries no version.
 set -eu
-[ $# -eq 2 ] || { echo "usage: $0 EXE OUTDIR" >&2; exit 2; }
+[ $# -eq 3 ] || { echo "usage: $0 EXE TRAY_EXE OUTDIR" >&2; exit 2; }
 exe="$(CDPATH='' cd -- "$(dirname -- "$1")" && pwd)/$(basename -- "$1")"
-[ -f "$exe" ] || { echo "$0: $1: no such file" >&2; exit 1; }
-out="$(CDPATH='' cd -- "$2" && pwd)"
+tray="$(CDPATH='' cd -- "$(dirname -- "$2")" && pwd)/$(basename -- "$2")"
+for file in "$exe" "$tray"; do
+    [ -f "$file" ] || { echo "$0: $file: no such file" >&2; exit 1; }
+done
+out="$(CDPATH='' cd -- "$3" && pwd)"
 cd "$(dirname "$0")/.."
 command -v nfpm >/dev/null || { echo "$0: nfpm is not installed" >&2; exit 1; }
 
@@ -23,6 +26,7 @@ version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 install -m 0644 "$exe" "$stage/desk-gate.exe"
+install -m 0644 "$tray" "$stage/desk-gate-tray.exe"
 install -m 0644 LICENSE "$stage/LICENSE.txt"
 install -m 0644 packaging/windows/desk-gate.toml.example "$stage/"
 mkdir "$stage/package"

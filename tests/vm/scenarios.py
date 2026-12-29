@@ -2,6 +2,7 @@
 what differs between them is behind the Guest class."""
 
 import json
+import os
 import time
 
 import machine
@@ -23,9 +24,10 @@ AT_ONCE = 3
 
 
 class Run:
-    def __init__(self, guest, package, version, previous):
+    def __init__(self, guest, package, version, previous, app=None, work=None):
         self.guest, self.vm = guest, guest.vm
         self.package, self.version, self.previous = package, version, previous
+        self.app_package, self.work = app, work
         self.failures = []
 
     def check(self, what, ok, detail=""):
@@ -56,9 +58,13 @@ class Run:
         if self.guest.firewall_check:  # not every distribution turns one on
             self.check("the machine's own firewall is still on", self.guest.firewall_on())
 
-    def all(self):
-        for scenario in (self.installs, self.locks, self.idles, self.overrides, self.fails_closed,
-                         self.reboots, self.uninstalls, self.upgrades):
+    def all(self, only=()):
+        scenarios = (self.installs, self.locks, self.idles, self.overrides, self.settings, self.app,
+                     self.fails_closed,
+                     self.reboots, self.uninstalls, self.upgrades)
+        for scenario in scenarios:
+            if only and scenario.__name__ not in only:
+                continue
             print(f"\n{scenario.__doc__}", flush=True)
             began = time.monotonic()
             try:
@@ -70,7 +76,8 @@ class Run:
 
     def installs(self):
         """A first install"""
-        self.check("before it, the client gets in", self.vm.gated_in())
+        # A guest that has just started may take a moment to answer.
+        self.check("before it, the client gets in", wait_until(self.vm.gated_in, 30))
         self.guest.install(self.package)
         said = self.vm.run("desk-gate --version")
         self.check(f"the program is {self.version}", said == f"desk-gate {self.version}", said)
@@ -135,6 +142,107 @@ class Run:
         self.becomes("block: refused although locked", False, AT_ONCE)
         self.vm.run("desk-gate auto")
         self.becomes("auto: let in again", True, AT_ONCE)
+
+    def settings(self):
+        """Settings changed while the daemon runs"""
+        self.in_use()
+        before = self.guest.daemon_pid()
+        self.check("a client nobody listed gets in", self.vm.ungated_in())
+        self.vm.run(f"desk-gate config add sources {machine.UNGATED}")
+        refused = wait_until(lambda: not self.vm.ungated_in(), AT_ONCE)
+        self.check("added: refused at once", refused)
+        self.check("the client of the config file still is", not self.vm.gated_in())
+        self.guest.lock()
+        self.check("locked: it is let in", wait_until(self.vm.ungated_in, AT_ONCE))
+        self.guest.unlock()
+        self.check("unlocked: refused", wait_until(lambda: not self.vm.ungated_in(), AT_ONCE))
+        denied = self.guest.gated_user_command("desk-gate config add ports 9")
+        self.check("a gated account may change nothing", denied.returncode != 0, denied.stdout + denied.stderr)
+        self.vm.run("desk-gate config set idle_minutes 5")
+        self.check("the change is in the config file, under what was there",
+                   self.guest.config() != CONFIG and "idle_minutes = 5" in self.guest.config(), self.guest.config())
+        self.vm.run("desk-gate config set idle_minutes 1")
+        self.vm.run(f"desk-gate config remove sources {machine.UNGATED}")
+        self.check("removed: it gets in again", wait_until(self.vm.ungated_in, AT_ONCE))
+        self.check("the daemon was not restarted", self.guest.daemon_pid() == before)
+        self.check("all put back, the config file reads as it did", self.guest.config() == CONFIG, self.guest.config())
+
+    def picture(self, name):
+        """Keeps a picture of the screen, for a person to look at."""
+        if self.work:
+            self.vm.screenshot(os.path.join(self.work, f"{name}.png"))
+
+    def app(self):
+        """The tray app"""
+        guest = self.guest
+        if not (self.app_package or guest.has_app):
+            print("SKIPPED: the tray app's package is not there (`mise run dist-app`)", flush=True)
+            return
+        self.in_use()
+        if self.app_package:
+            guest.install_app(self.app_package)
+            self.in_use()  # it can take longer than idle_minutes
+        self.becomes("installed: still refused", False, AT_ONCE)
+        time.sleep(10)  # a desktop takes a few seconds to notice a new menu entry
+        guest.open_app()
+        self.check("it opens from the desktop's own search", wait_until(guest.app_pid, 15))
+        time.sleep(4)  # the window draws, and takes the keyboard
+        self.picture("app-open")
+        # By keyboard, in the order the window has them: Allow, Automatic, Block.
+        self.vm.press("tab")
+        self.vm.press("spc")
+        self.becomes("Allow in the window: let in with the desk in use", True, AT_ONCE)
+        self.check("for the half hour it offers", "override until" in self.reason(), self.reason())
+        self.picture("app-allowed")
+        self.vm.press("tab")
+        self.vm.press("spc")
+        self.becomes("Automatic in the window: refused again", False, AT_ONCE)
+        self.edits_in_the_app()
+        if guest.has_app:
+            print("note: here the icon in the tray and its menu are not tried", flush=True)
+            guest.quit_app()
+            return
+        tray = guest.in_tray()
+        if tray is None:
+            print("note: this desktop has no tray, so there is no icon", flush=True)
+        else:
+            self.check("its icon is in the tray", tray)
+        guest.choose("Allow for 30 minutes")
+        self.becomes("Allow in the tray's menu: let in", True, AT_ONCE)
+        guest.choose("Back to automatic")
+        self.becomes("Back to automatic: refused", False, AT_ONCE)
+        guest.lock()
+        guest.choose("Block until I say")
+        self.becomes("Block: refused although locked", False, AT_ONCE)
+        guest.choose("Back to automatic")
+        self.becomes("automatic again: let in", True, AT_ONCE)
+        guest.unlock()
+        guest.choose("Quit")
+        self.check("Quit ends it", wait_until(lambda: not guest.app_pid(), 5))
+        guest.remove_app()
+        self.check("removed, it leaves desk-gate running", not guest.app_installed() and self.status().get("running"))
+
+    def edits_in_the_app(self):
+        """Gates a client in the window and takes it out again. The focus is on Automatic."""
+        guest = self.guest
+        self.check("before: a client nobody listed gets in", self.vm.ungated_in())
+        for _ in range(7):  # Block, the five lengths, and the row that leads to the page
+            self.vm.press("tab")
+        self.vm.press("spc")
+        time.sleep(1)
+        self.vm.press("tab")  # from Back to the field
+        for letter in machine.UNGATED:
+            self.vm.press("dot" if letter == "." else letter)
+        self.vm.press("ret")
+        self.check("added in the window: refused at once",
+                   wait_until(lambda: not self.vm.ungated_in(), AT_ONCE))
+        self.picture("app-added")
+        for _ in range(3):  # Add, the button of the config file's own client, and this one's
+            self.vm.press("tab")
+        self.vm.press("spc")
+        self.check("removed in the window: it gets in", wait_until(self.vm.ungated_in, AT_ONCE))
+        self.check("the config file reads as it did", guest.config() == CONFIG, guest.config())
+        self.picture("app-removed")
 
     def fails_closed(self):
         """A daemon that dies or hangs"""
