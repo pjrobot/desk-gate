@@ -75,11 +75,13 @@ Started a second time, it shows the window of the copy already running.
 - **Run, installed from its package in virtual machines** (`mise run test-vm`), on Ubuntu 26.04 and
   Fedora 45 (GNOME) and Debian 13 and Arch Linux (KDE Plasma). The app was opened from the
   desktop's own search. Allow and Automatic, chosen in the window with the keyboard, and the
-  choices in the tray's menu let a real client in and kept it out.
+  choices in the tray's menu let a real client in and kept it out. A client added in the window
+  was refused at once, and let in again once taken out.
   The menu was driven by the message a tray sends for a click, not with a mouse.
 - **Run on Windows 11, installed from the installer in a virtual machine.** The app was opened
   from Windows' own search, and Allow and Automatic, chosen in the window with the keyboard,
-  let a real client in and kept it out. The icon in the tray and its menu were not tried.
+  let a real client in and kept it out. So did adding and taking out a client there. The icon in
+  the tray and its menu were not tried.
 - **Not run:** a mouse click on the icon or its menu, the login entry, any other desktop, macOS.
 - **The tray needs a StatusNotifierItem host.** KDE Plasma has one. GNOME needs the
   AppIndicator extension; without it there is no icon, and starting the app again opens the

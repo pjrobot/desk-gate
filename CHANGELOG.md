@@ -3,7 +3,7 @@
 The release candidates' notes are on the
 [releases page](https://github.com/pjrobot/desk-gate/releases).
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-29)
 
 desk-gate keeps automated clients off your desktop's GPU services while you are using it, and
 lets them in when you lock the screen, go idle, log out or switch away.

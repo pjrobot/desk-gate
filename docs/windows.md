@@ -22,9 +22,8 @@ desk-gate status
 ```
 
 Installing a newer version over it stops the service, replaces the program and starts the
-service again if it was running; the firewall block stays in place throughout. It closes the tray app, which you open again
-yourself. Uninstalling
-from Settings runs `desk-gate service uninstall` and takes the folder off `PATH`.
+service again if it was running; the firewall block stays in place throughout. It closes the
+tray app, which you open again yourself. Uninstalling from Settings runs `desk-gate service uninstall` and takes the folder off `PATH`.
 
 Without the installer: download `desk-gate-windows-x86_64.exe` and rename it, or build
 with `cargo build --release` on Windows. Put `desk-gate.exe` where only administrators can
@@ -42,7 +41,7 @@ it can read on the machine.
 
 ## What has been run
 
-**On Windows 11 Pro 26H2, in a virtual machine**, with version 0.2.0-rc.8, Smart App Control
+**On Windows 11 Pro 26H2, in a virtual machine**, with version 0.2.0, Smart App Control
 off, and the machine it runs on as the gated client (`mise run test-vm windows`):
 
 - The installer, silently, on a Windows with nothing else installed.
@@ -52,7 +51,11 @@ off, and the machine it runs on as the gated client (`mise run test-vm windows`)
 - `allow`, `block` and `auto`; and `allow` refused to an account in `users`.
 - The service killed: the gate shut, and Windows restarted the service.
 - A start at boot: the client let in at the login screen, and refused after logging in.
+- The tray app, opened from Windows' own search: Allow and Automatic in its window, and a client
+  added and taken out there, each followed at once.
 - An uninstall that left no program, service or filter.
+- An upgrade from 0.2.0-rc.8: one copy installed, the service and agent restarted, the config
+  untouched.
 
 **In CI**, on a hosted machine (GitHub's `windows-latest`: an administrator account with no UAC
 prompt, and one logged-in session), with loopback addresses standing in for the clients:
@@ -74,9 +77,8 @@ prompt, and one logged-in session), with loopback addresses standing in for the 
 - a physical machine
 - the installer by hand, with its UAC prompt
 - the commands typed by the person at the desk without administrator rights
-- an upgrade from an earlier release on Windows 11
 - Windows 10
-- the tray app against the service
+- the tray app's icon and its menu
 
 ## How it differs from Linux
 
