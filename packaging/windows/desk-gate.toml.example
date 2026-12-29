@@ -1,0 +1,47 @@
+# C:\ProgramData\desk-gate\desk-gate.toml: read by the desk-gate service when
+# it starts. Every setting is optional; the value shown is the built-in
+# default. A setting the daemon doesn't know is an error, so a misspelling is
+# noticed. Restart the service after changing this file:
+#   desk-gate service stop
+#   desk-gate service start
+
+# TCP ports to gate. 11434 is Ollama's; add any other GPU service the same
+# clients use (llama.cpp's server, a machine-learning worker).
+#ports = [11434]
+
+# Remote clients to gate: IPv4 or IPv6 addresses (not networks). Empty gates
+# no remote client. Everyone not listed is never affected.
+#sources = []
+
+# Accounts on this machine that may not override the gate (`desk-gate allow`),
+# by name: `ci-runner`, or `DOMAIN\ci-runner`. On Windows their connections
+# are not gated yet; only `sources` are.
+#users = []
+
+# Minutes without input before the session counts as idle.
+#idle_minutes = 10
+
+# How often the daemon re-checks. A lock, an unlock, input after idling and
+# `desk-gate` commands wake it at once, so this is only the fallback.
+#poll_seconds = 15
+
+# Block whenever available physical memory is under this floor, even during
+# `desk-gate allow`. After such a block, resume only once it is above the
+# floor plus the margin, so the gate doesn't flap.
+#min_mem_available_mib = 8192
+#mem_resume_margin_mib = 2048
+
+# An allow lasts this many seconds unless the daemon renews it, so a daemon
+# that hangs leaves the clients blocked within this time. (One that stops or
+# is killed leaves them blocked at once.) Must be longer than poll_seconds.
+#open_ttl = 60
+
+# Once blocked, a connection already open is left this long for its in-flight
+# call to finish, then cut. Only new connections are refused straight away.
+# Stopping the service cuts them at once.
+#drain_seconds = 120
+
+# The daemon logs when its verdict changes, and also every this many minutes
+# (verdict, how long it has held, open connections). 0 turns the heartbeat
+# off. The log is C:\ProgramData\desk-gate\desk-gate.log.
+#heartbeat_minutes = 60

@@ -1,0 +1,8 @@
+#!/bin/sh
+#MISE description="Test a package on a real desktop in a virtual machine (before a release)"
+# Not part of `check`, nor of CI: see tests/vm/run for what it needs.
+#
+# Usage: mise-tasks/test-vm GUEST [--package FILE] [--previous FILE] [--show] [--keep]
+set -eu
+cd "$(dirname "$0")/.."
+exec python3 tests/vm/run "$@"

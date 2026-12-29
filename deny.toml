@@ -2,12 +2,14 @@
 # https://embarkstudios.github.io/cargo-deny/
 
 [graph]
-# What is built and shipped. Crates that only other operating systems pull in
-# are not part of desk-gate yet, and are checked when their backend arrives.
+# What is built and shipped, and Windows, whose backend is being built. Crates
+# that only macOS pulls in are not part of desk-gate yet, and are checked
+# when its backend arrives.
 targets = [
     "x86_64-unknown-linux-musl",
     "aarch64-unknown-linux-musl",
     "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
 ]
 all-features = true
 

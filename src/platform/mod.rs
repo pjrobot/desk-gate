@@ -1,8 +1,8 @@
 //! What desk-gate reads from and does to the machine, as traits.
 //!
 //! The daemon's logic is written against these and knows nothing of nftables
-//! or logind. Each operating system implements them once; Linux is the only
-//! one so far.
+//! or logind. Each operating system implements them once: Linux in full, and
+//! Windows as far as its module says.
 
 use std::fmt;
 use std::time::Duration;
@@ -11,6 +11,8 @@ use crate::session::DeskSession;
 
 #[cfg(target_os = "linux")]
 pub mod linux;
+#[cfg(windows)]
+pub mod windows;
 
 /// A backend could not do what it was asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -176,8 +178,8 @@ mod tests {
         assert!(said.is_empty());
     }
 
-    // Seen upgrading from 0.1: the unit's `close` met 0.1's table, whose sets
-    // have other names, and the stop was reported as failed.
+    // An upgrade can leave `close` facing a table whose sets have other names.
+    // That must not be reported as a failed stop.
     #[test]
     fn closing_enforcement_that_is_not_this_versions_reloads_it_blocked() {
         let (result, calls, said) = closing(false, true);

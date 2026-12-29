@@ -12,7 +12,7 @@ dir="${1:?usage: $0 DIR}"
 # renovate: datasource=github-releases depName=koalaman/shellcheck
 SHELLCHECK_VERSION="v0.12.0"
 # renovate: datasource=github-releases depName=trufflesecurity/trufflehog
-TRUFFLEHOG_VERSION="v3.100.2"
+TRUFFLEHOG_VERSION="v3.101.0"
 # renovate: datasource=github-releases depName=EmbarkStudios/cargo-deny
 CARGO_DENY_VERSION="0.22.3"
 # renovate: datasource=github-releases depName=goreleaser/nfpm

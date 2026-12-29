@@ -7,7 +7,11 @@
 //! 3. X11's XScreenSaver extension, polled.
 //!
 //! logind's `IdleHint` is not used: not every desktop sets it.
+//!
+//! Whichever it is, [`inhibit`] keeps the desk in use while an application
+//! inhibits idle in a way the source does not see.
 
+mod inhibit;
 mod mutter;
 mod wayland;
 mod x11;
@@ -19,6 +23,16 @@ use crate::platform::{BackendError, IdleSource, Result};
 /// The first source this session offers, told to report after `threshold`
 /// without input.
 pub fn open(threshold: Duration) -> Result<Box<dyn IdleSource>> {
+    let source = open_source(threshold)?;
+    let inhibitors = inhibit::Inhibitors::new();
+    Ok(Box::new(inhibit::Inhibitable::new(
+        source,
+        threshold,
+        move || inhibitors.held(),
+    )))
+}
+
+fn open_source(threshold: Duration) -> Result<Box<dyn IdleSource>> {
     let mut tried = Vec::new();
     match wayland::ExtIdleNotify::open(threshold) {
         Ok(source) => return Ok(Box::new(source)),

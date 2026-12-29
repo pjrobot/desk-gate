@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "@fontsource/bitter/latin-700.css";
 @import "./tokens.css";
 
 /* Tailwind's own palette, corners and type scale are switched off: only the tokens exist. */
@@ -13,33 +14,23 @@
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);
+  --color-raised: var(--raised);
   --color-sunken: var(--sunken);
   --color-fg: var(--fg);
   --color-muted: var(--muted);
+  --color-note: var(--note);
   --color-border: var(--border);
   --color-control-border: var(--control-border);
   --color-focus: var(--focus);
-  --color-accent: var(--accent);
-  --color-accent-fg: var(--accent-fg);
+  --color-picked-tint: var(--picked-tint);
   --color-allowed: var(--allowed);
   --color-allowed-tint: var(--allowed-tint);
   --color-blocked: var(--blocked);
   --color-blocked-tint: var(--blocked-tint);
   --color-safety: var(--safety);
-  --color-safety-tint: var(--safety-tint);
   --color-unknown: var(--unknown);
-  --color-unknown-tint: var(--unknown-tint);
-  --color-icon-outline: var(--icon-outline);
-  --color-icon-stone: var(--icon-stone);
-  --color-icon-allowed: var(--icon-allowed);
-  --color-icon-blocked: var(--icon-blocked);
-  --color-icon-safety: var(--icon-safety);
-  --color-icon-unknown: var(--icon-unknown);
-  --color-icon-paper: var(--icon-paper);
 
   --spacing: var(--space-unit);
-  --radius-control: var(--corner-control);
-  --radius-card: var(--corner-card);
   --text-xs: var(--type-xs);
   --text-xs--line-height: var(--leading-normal);
   --text-sm: var(--type-sm);
@@ -48,7 +39,10 @@
   --text-base--line-height: var(--leading-normal);
   --text-lg: var(--type-lg);
   --text-lg--line-height: var(--leading-tight);
+  --text-xl: var(--type-xl);
+  --text-xl--line-height: var(--leading-tight);
   --font-sans: var(--font-ui);
+  --font-display: var(--font-title);
   --font-mono: var(--font-code);
 }
 
@@ -82,5 +76,103 @@
       animation-iteration-count: 1 !important;
       scroll-behavior: auto !important;
     }
+  }
+}
+
+/*
+ * A frame with its four corner pixels left out, as in a game's menu: one shadow for each side,
+ * drawn outside the box, and a bevel inside it. What is framed needs a gap around it.
+ */
+@layer components {
+  .frame {
+    --edge: var(--control-border);
+    box-shadow:
+      0 calc(-1 * var(--pixel)) var(--edge),
+      0 var(--pixel) var(--edge),
+      calc(-1 * var(--pixel)) 0 var(--edge),
+      var(--pixel) 0 var(--edge),
+      inset 0 var(--hairline) var(--shine),
+      inset 0 calc(-1 * var(--pixel)) var(--shade);
+  }
+
+  .frame-quiet {
+    --edge: var(--border);
+  }
+
+  .frame-allowed {
+    --edge: var(--allowed);
+  }
+
+  .frame-blocked {
+    --edge: var(--blocked);
+  }
+
+  .frame-safety {
+    --edge: var(--safety);
+  }
+
+  dialog::backdrop {
+    background: var(--veil);
+    opacity: 0.75;
+  }
+
+  /*
+   * The gate: four poses side by side, shut to open. Changing the position by thirds makes it
+   * swing, either way. It gives up height when a safety rule needs room.
+   */
+  .gate-art {
+    height: var(--gate-height);
+    aspect-ratio: 400 / 236;
+    background: url("../art/gate.png") 0% 0% / 400% 100% no-repeat;
+    transition: background-position 360ms steps(3, end);
+  }
+
+  .gate-art-open {
+    background-position: 100% 0%;
+  }
+
+  .gate-art-unknown {
+    filter: grayscale(1);
+    opacity: 0.55;
+  }
+
+  main:has(.frame-safety) .gate-art {
+    height: var(--gate-height-small);
+  }
+}
+
+/*
+ * The state icons (src/icons/), as masks over the text colour. A picture would keep the
+ * colour in its file, which is the tray's and is not made for the window's surfaces.
+ */
+@layer components {
+  .state-icon {
+    display: inline-block;
+    background: currentColor;
+    mask: center / contain no-repeat;
+  }
+
+  .state-icon-allowed {
+    mask-image: url("../icons/allowed.svg");
+  }
+
+  .state-icon-blocked {
+    mask-image: url("../icons/blocked.svg");
+  }
+
+  .state-icon-safety {
+    mask-image: url("../icons/safety.svg");
+  }
+
+  .state-icon-override-allow {
+    mask-image: url("../icons/override_allow.svg");
+  }
+
+  .state-icon-override-block {
+    mask-image: url("../icons/override_block.svg");
+  }
+
+  .state-icon-unreachable {
+    mask-image: url("../icons/unreachable.svg");
   }
 }

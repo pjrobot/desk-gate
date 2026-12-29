@@ -24,7 +24,8 @@ pub enum Request {
     },
     /// `desk-gate auto`: drop the override.
     Auto,
-    /// An agent introducing itself; the answer carries the idle threshold.
+    /// An agent introducing itself; the answer carries the idle threshold
+    /// and the daemon's version.
     Hello,
     /// An agent's report. It is repeated while it holds: a report the daemon
     /// has not heard again for a while stops counting.
@@ -41,6 +42,10 @@ pub struct Response {
     /// Answer to `hello`: how long without input counts as idle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idle_seconds: Option<u64>,
+    /// Answer to `hello`: the daemon's version, so that an agent left running
+    /// across an upgrade can tell. A daemon before 0.2.0 final leaves it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 impl Response {

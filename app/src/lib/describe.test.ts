@@ -26,7 +26,6 @@ suite("a verdict", () => {
       gated: { addresses: ["192.0.2.10", "2001:db8::10"], users: ["ci-runner"] },
       help: null,
       canOverride: true,
-      canGoAutomatic: false,
       statusLine:
         "desk-gate: clients (192.0.2.10 2001:db8::10 ci-runner) blocked since Mon 18:08 - session 3 in use",
     });
@@ -55,7 +54,6 @@ suite("a verdict", () => {
     expect(shown.tone).toBe(gate.status.verdict);
     expect(shown.safety).toBeNull();
     expect(shown.override).toBeNull();
-    expect(shown.canGoAutomatic).toBe(false);
   });
 
   it("words how long it has held for a moment, an afternoon and days", () => {
@@ -93,9 +91,9 @@ suite("an override", () => {
       mode: "allow",
       text: "Allowed until 19:02",
       left: "42 minutes left",
+      until: NOW + 42 * 60,
       waiting: false,
     });
-    expect(shown.canGoAutomatic).toBe(true);
   });
 
   it("counts down as time passes", () => {
@@ -110,6 +108,7 @@ suite("an override", () => {
       mode: "allow",
       text: "Allowed until you say",
       left: null,
+      until: null,
       waiting: false,
     });
     const block = view(GATES.override_block);
@@ -135,6 +134,7 @@ suite("an override", () => {
       mode: "allow",
       text: "Allowed until 19:02",
       left: "42 minutes left",
+      until: NOW + 42 * 60,
       waiting: false,
     });
     const tomorrow = withStatus({ verdict: "blocked", reason: "override until 09:00" });
@@ -175,7 +175,6 @@ suite("a safety rule", () => {
     });
     expect(shown.override).toBeNull();
     // An older daemon may be holding an override it cannot report.
-    expect(shown.canGoAutomatic).toBe(true);
   });
 
   it("gives the cooldown's times", () => {
@@ -194,6 +193,7 @@ suite("a safety rule", () => {
       mode: "allow",
       text: "An allow is set until 22:20",
       left: "4 hours left",
+      until: NOW + 4 * 3600,
       waiting: true,
     });
     expect(shown.safety).toEqual({
@@ -232,7 +232,6 @@ suite("no verdict", () => {
     ]);
     expect(shown.duration).toBeNull();
     expect(shown.canOverride).toBe(false);
-    expect(shown.canGoAutomatic).toBe(false);
     expect(shown.statusLine).toMatch(/^desk-gate: watcher not running; clients blocked/);
   });
 

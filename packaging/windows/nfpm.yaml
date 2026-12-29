@@ -1,0 +1,48 @@
+# desk-gate's Windows installer (an MSI), for nfpm: the same tool that makes
+# the Linux packages. scripts/package-msi.sh runs it from inside a staging
+# directory that holds desk-gate.exe, LICENSE.txt, the example config and
+# packaging/windows/package/: every `src` and script below is a path there.
+# It sets:
+#   PKG_VERSION      the version in Cargo.toml
+#   PKG_MSI_VERSION  its numbers only: an MSI's version has no "-rc.1"
+#
+# The installer copies the program into Program Files, where only
+# administrators can change it, and then asks the program itself to do the
+# rest: "desk-gate service install" registers the service and writes a config
+# if there is none, exactly as it does by hand. The service is desk-gate's own
+# to register, so there is no `services:` entry here.
+name: desk-gate
+arch: amd64
+platform: windows
+version: ${PKG_VERSION}
+maintainer: pjrobot <6051189+pjrobot@users.noreply.github.com>
+description: Keep automated clients off a desktop's GPU services while someone is using it
+homepage: https://github.com/pjrobot/desk-gate
+license: MIT
+
+contents:
+  - src: desk-gate.exe
+    dst: /Program Files/desk-gate/desk-gate.exe
+  - src: LICENSE.txt
+    dst: /Program Files/desk-gate/LICENSE.txt
+  - src: desk-gate.toml.example
+    dst: /Program Files/desk-gate/desk-gate.toml.example
+
+# Run by Windows Installer as the system account. The first two run on a
+# first install and on an upgrade; the last on an uninstall only.
+scripts:
+  preinstall: package/preinstall.cmd
+  postinstall: package/postinstall.cmd
+  preremove: package/preremove.cmd
+
+msi:
+  arch: x64
+  version: ${PKG_MSI_VERSION}
+  product_name: desk-gate
+  manufacturer: desk-gate
+  # Never change this: it is how Windows knows a newer installer replaces an
+  # older one.
+  upgrade_code: "{7A294F84-F94F-48E4-9870-A5685BDF560A}"
+  install_dir: desk-gate
+  upgrade:
+    downgrade_error_message: A newer version of desk-gate is already installed.

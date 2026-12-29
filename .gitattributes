@@ -1,0 +1,2 @@
+# Windows runs these, and wants its own line endings.
+packaging/windows/package/*.cmd text eol=crlf

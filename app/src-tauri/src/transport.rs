@@ -1,10 +1,10 @@
 //! The connection to the daemon: one request line out, one answer line back.
 //!
 //! This module is the only place that knows how the daemon is reached. On
-//! Linux and macOS that is its Unix socket. On Windows it will be a named
-//! pipe; until the daemon has one, asking fails with a message that says so.
+//! Linux and macOS that is its Unix socket. On Windows it is the daemon's
+//! named pipe, through the daemon crate's own client end of it.
 //! Nothing in a request says who is asking: the daemon reads that from the
-//! socket itself, and decides from it what this user may do.
+//! socket or the pipe itself, and decides from it what this user may do.
 
 use std::path::PathBuf;
 
@@ -25,17 +25,20 @@ pub enum TransportError {
 /// Where the daemon listens. `DESK_GATE_RUN` moves it, as it does for the
 /// CLI: it is there for tests.
 pub fn endpoint() -> PathBuf {
-    let run = std::env::var_os("DESK_GATE_RUN")
-        .map_or_else(|| PathBuf::from("/run/desk-gate"), PathBuf::from);
+    #[cfg(not(windows))]
+    let default = || PathBuf::from("/run/desk-gate");
+    #[cfg(windows)]
+    let default = desk_gate::platform::windows::default_run_dir;
+    let run = std::env::var_os("DESK_GATE_RUN").map_or_else(default, PathBuf::from);
     socket_in(&run)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn socket_in(run: &std::path::Path) -> PathBuf {
     desk_gate::server::socket_path(run)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn socket_in(run: &std::path::Path) -> PathBuf {
     run.join("desk-gate.sock")
 }
@@ -92,7 +95,57 @@ mod imp {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+mod imp {
+    use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+    use std::path::Path;
+    use std::time::Duration;
+
+    use desk_gate::platform::windows::pipe::PipeStream;
+    use desk_gate::protocol::{MAX_LINE, Request, Response};
+
+    use super::TransportError;
+
+    /// Longer than the daemon takes to act on an override (it answers within
+    /// a few seconds), shorter than a person waits.
+    const TIMEOUT: Duration = Duration::from_secs(10);
+
+    fn classify(e: &std::io::Error) -> TransportError {
+        match e.kind() {
+            // No pipe of that name: no daemon has made it.
+            ErrorKind::NotFound => TransportError::NotRunning,
+            ErrorKind::PermissionDenied => TransportError::NotPermitted,
+            _ => TransportError::Failed(e.to_string()),
+        }
+    }
+
+    fn failed(e: impl std::fmt::Display) -> TransportError {
+        TransportError::Failed(e.to_string())
+    }
+
+    pub fn ask(endpoint: &Path, request: &Request) -> Result<Response, TransportError> {
+        let stream = PipeStream::connect(&endpoint.to_string_lossy()).map_err(|e| classify(&e))?;
+        stream.set_timeout(Some(TIMEOUT));
+        let mut line = serde_json::to_string(request).map_err(failed)?;
+        line.push('\n');
+        (&stream).write_all(line.as_bytes()).map_err(failed)?;
+        let mut answer = String::new();
+        let read = BufReader::new(&stream)
+            .take(MAX_LINE * 4)
+            .read_line(&mut answer)
+            .map_err(|e| match e.kind() {
+                ErrorKind::TimedOut => failed("the daemon did not answer in time"),
+                _ => failed(e),
+            })?;
+        if read == 0 {
+            return Err(failed("the daemon closed the connection without answering"));
+        }
+        serde_json::from_str(&answer)
+            .map_err(|e| failed(format!("the daemon's answer could not be read: {e}")))
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 mod imp {
     use std::path::Path;
 
@@ -254,5 +307,97 @@ pub(crate) mod tests {
     #[test]
     fn the_endpoint_is_the_daemons_socket() {
         assert!(endpoint().ends_with("desk-gate.sock"));
+    }
+}
+
+/// The same conversation as the Unix tests', over a real pipe made by the
+/// daemon crate's server end.
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use std::io::{BufRead, BufReader, Write};
+    use std::path::PathBuf;
+
+    use desk_gate::decide::Mode;
+    use desk_gate::platform::windows::pipe::PipeListener;
+
+    use super::*;
+
+    fn pipe(name: &str) -> PathBuf {
+        PathBuf::from(format!(
+            r"\\.\pipe\desk-gate-tray-test-{}-{name}",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn a_request_is_one_line_and_so_is_the_answer() {
+        let pipe = pipe("line");
+        let listener = PipeListener::bind(&pipe.to_string_lossy()).unwrap();
+        let daemon = std::thread::spawn(move || {
+            let stream = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            assert_eq!(
+                line,
+                "{\"cmd\":\"override\",\"mode\":\"allow\",\"seconds\":1800}\n"
+            );
+            (&stream)
+                .write_all(b"{\"ok\":false,\"error\":\"a gated user may not override the gate\"}\n")
+                .unwrap();
+        });
+        let response = ask(
+            &pipe,
+            &Request::Override {
+                mode: Mode::Allow,
+                seconds: Some(1800),
+            },
+        )
+        .unwrap();
+        daemon.join().unwrap();
+        assert!(!response.ok);
+        assert_eq!(
+            response.error.as_deref(),
+            Some("a gated user may not override the gate")
+        );
+    }
+
+    #[test]
+    fn no_pipe_means_the_daemon_is_not_running() {
+        assert_eq!(
+            ask(&pipe("nobody"), &Request::Status),
+            Err(TransportError::NotRunning)
+        );
+    }
+
+    #[test]
+    fn an_answer_that_is_not_a_response_is_a_failure_not_a_panic() {
+        let pipe = pipe("junk");
+        let listener = PipeListener::bind(&pipe.to_string_lossy()).unwrap();
+        let daemon = std::thread::spawn(move || {
+            for answer in [&b"not json\n"[..], b""] {
+                let stream = listener.accept().unwrap();
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                (&stream).write_all(answer).unwrap();
+            }
+        });
+        assert!(matches!(
+            ask(&pipe, &Request::Status),
+            Err(TransportError::Failed(message)) if message.contains("could not be read")
+        ));
+        assert!(matches!(
+            ask(&pipe, &Request::Auto),
+            Err(TransportError::Failed(message)) if message.contains("without answering")
+        ));
+        daemon.join().unwrap();
+    }
+
+    #[test]
+    fn the_endpoint_is_the_daemons_pipe() {
+        assert!(
+            endpoint()
+                .to_string_lossy()
+                .starts_with(r"\\.\pipe\desk-gate")
+        );
     }
 }

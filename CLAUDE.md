@@ -1,16 +1,15 @@
 # desk-gate
 
-An nftables gate that keeps automated clients off a desktop's GPU services while someone is
-using it. This file is for anyone (person or agent) changing it.
+A firewall gate (nftables on Linux) that keeps automated clients off a desktop's GPU services
+while someone is using it. This file is for anyone (person or agent) changing it.
 
 It is one Rust binary with three roles: a privileged `daemon` that decides and enforces, an
-unprivileged `agent` in the person's session that reports idle, and the CLI. Linux only so
-far; Windows and macOS backends are planned. Release 0.1 was a bash script, retired in 0.2;
-it is in the `v0.1.0` tag, and `migrate-config` still reads its config.
+unprivileged `agent` in the person's session that reports idle, and the CLI. It runs on
+Linux. The Windows version is a preview (see "Windows" below), and macOS is planned.
 
 The README is for someone deciding whether to install it and then installing it: keep it
-short. Detail goes in `docs/` (integrating, troubleshooting, upgrading from 0.1, what it has
-been run on), and the README links there.
+short. Detail goes in `docs/` (installing, integrating, troubleshooting, what it has been run
+on), and the README links there.
 
 The tray app (`app/`) is a Tauri app that shows the daemon's state and asks it for
 overrides. It is not released. `docs/tray-app.md` says what it is and what has been run.
@@ -22,6 +21,7 @@ mise run lint         # shellcheck, cargo fmt --check, cargo clippy with warning
 mise run test         # cargo test: unit, CLI and install tests
 mise run check        # both
 mise run test-netns   # the daemon against real nftables, in a namespace (see below)
+mise run test-vm ubuntu  # a package on a real desktop, in a virtual machine (see below)
 mise run deny         # cargo-deny: advisories, licences, bans, sources (needs cargo-deny)
 mise run test-static  # the tests as a static musl build (needs the musl target)
 mise run dist         # static binaries, release tarballs and packages into target/dist (needs both musl targets and nfpm)
@@ -45,9 +45,11 @@ are not part of `check`: CI runs them on every change, so a machine without them
 finds out. CI installs pinned versions of everything with `scripts/install-ci-tools.sh`
 (shellcheck, TruffleHog, cargo-deny, nfpm) and `scripts/install-rust.sh` (rustup, the pinned
 toolchain, the musl targets). The Forgejo workflow (`.forgejo/`) and the GitHub mirror's
-(`.github/`) both run them, and their steps must stay the same. Only the checkout action
-differs: each forge has its own (`data.forgejo.org/actions/checkout`, `actions/checkout`),
-versioned separately.
+(`.github/`) both run them, and the steps of the two jobs they share (`check`, `app`) must
+stay the same. Only the checkout action differs there: each forge has its own
+(`data.forgejo.org/actions/checkout`, `actions/checkout`), versioned separately. The mirror's
+workflow also has `windows` and `windows-app`, which Forgejo cannot run: its runners are
+Linux. `windows` calls `.github/workflows/windows.yml`, which the release calls too.
 
 The tray app's tasks need more: Node and pnpm (`app/.node-version`, `packageManager` in
 `app/package.json`), and for the shell the development packages of WebKitGTK 4.1 and the tray
@@ -68,6 +70,24 @@ daemon in the middle of an update.
 Run it after any change to `src/ruleset.rs`, `src/daemon.rs`, `src/cli.rs`,
 `src/platform/linux/nft.rs` or `sockdiag.rs`.
 
+`mise run test-vm GUEST` (`tests/vm/run`) installs a package in a throwaway QEMU virtual
+machine with a real desktop, and drives it as a person would: it locks, unlocks and idles
+the screen with real key presses, kills and hangs the daemon, reboots, uninstalls and
+upgrades. This machine is the gated client. It needs `/dev/kvm`, QEMU, ssh and `python3`,
+about 6 GB of memory and 15 GB of disk for each guest, and no root. It is run by hand before a release
+and is not part of `check` or CI. The first run downloads a cloud image and builds the
+desktop on it (minutes); later runs start from that image, kept in `~/.cache/desk-gate-vm`.
+A failed run keeps its logs and a screenshot there. `machine.py` is QEMU, `scenarios.py` is
+the list every guest must pass. `linux.py` is what the Linux guests share, with the parts
+for GNOME, Plasma and each package manager, and `ubuntu.py`, `debian.py`, `fedora.py` and
+`arch.py` say which of those a guest is and how its image is made. `windows.py` is Windows 11,
+which is installed from Microsoft's ISO: download it and give it with `--iso` the first time,
+which takes about 15 minutes and 15 GB. It is installed without a product key, and needs
+`swtpm` and the UEFI firmware in `/usr/share/edk2/x64`. Its packages are the `.msi` files the
+mirror's CI makes (`gh run download`, artifact `desk-gate-windows-x86_64-msi`). Change `scenarios.py`
+for what a release must do, and the others only for how a system does it. The images are
+as old as the day they were built: `--rebuild` makes one from today's packages.
+
 `desk-gate probe [SECONDS]` prints what the backends read on the machine it is run on
 (sessions, memory, the kernel log, and with a number the idle source) and changes nothing.
 Use it to check a desktop or distribution before claiming it in the README or in
@@ -83,21 +103,16 @@ Use it to check a desktop or distribution before claiming it in the README or in
   `src/protocol.rs` and `src/config.rs` are the formats.
 - **What touches the machine is behind the traits in `src/platform/mod.rs`**: `Enforcer`,
   `SessionProbe`, `IdleSource`, `MemoryProbe`, `GpuFaultProbe`. `src/platform/linux/` holds
-  the only implementations. Another operating system is another directory there, and must not
-  need a change to the logic.
-- **`src/cli.rs` and `src/server.rs` are the Linux program**: the commands, the daemon's
-  threads and its socket. `COMMANDS` in `cli.rs` is the one table of commands: the help,
-  the usage errors and a test of the completions all come from it. Arguments are parsed by
-  hand; there is no argument-parsing crate, by choice (the daemon is the privileged
-  program, and its dependencies are kept few).
-- **`src/migrate.rs`** turns 0.1's `desk-gate.conf` into TOML. It reads the old file as text
-  and never runs it: anything but a plain assignment is an error with its line number.
-  0.1's settings are finished, so its `SETTINGS` table does not grow;
-  `tests/fixtures/desk-gate-0.1.conf` is the example 0.1 shipped.
-- **Tests sit beside what they test** (`#[cfg(test)]`), named after the bats case of 0.1's
-  suite they came from where there is one (the comment above each names it; the suite is
-  in the `v0.1.0` tag). `tests/cli.rs` runs the real binary against the real loop and
-  socket over fake backends. `tests/install.rs` stages the install route into a temporary
+  Linux's implementations and `src/platform/windows/` Windows's. Another operating system is
+  another directory there, and must not need a change to the logic.
+- **`src/cli.rs` and `src/server.rs` are the program**: the commands, the daemon's
+  threads and its socket. What is Linux's alone in them is under `#[cfg(not(windows))]`, and
+  Windows's is under `#[cfg(windows)]` and in `src/cli/windows.rs`. `COMMANDS` in `cli.rs` is
+  the one table of commands: the help, the usage errors and a test of the completions all
+  come from it. Arguments are parsed by hand; there is no argument-parsing crate, by choice
+  (the daemon is the privileged program, and its dependencies are kept few).
+- **Tests sit beside what they test** (`#[cfg(test)]`). `tests/cli.rs` runs the real binary
+  against the real loop and socket over fake backends. `tests/install.rs` stages the install route into a temporary
   `DESTDIR`. A test that cannot run where it is calls `skipped`, which prints `SKIPPED`
   past the harness's capture: look for it in a CI log before trusting a green run.
 - **`packaging/linux/`** has the daemon's unit, the agent's user unit, the sysusers entry,
@@ -116,14 +131,87 @@ Use it to check a desktop or distribution before claiming it in the README or in
   `scripts/check-packages.sh` installs and removes each package in a Debian, Fedora and
   Arch container (podman or docker); only the GitHub workflows run it.
 
+## Windows
+
+A preview: released unsigned, and run on a desktop only in a virtual machine
+(`mise run test-vm windows`). `src/platform/windows/` has the backends, each small enough to read: `wfp.rs` (the `Enforcer`, as Windows Filtering Platform filters;
+its head says how the gate fails closed), `sessions.rs`, `idle.rs`, `tcp.rs`, `pipe.rs` (the
+named pipe that stands where the socket does), `identity.rs` (accounts as the numbers the
+logic uses), `secure.rs` (the directory only SYSTEM and administrators can write),
+`service.rs` (the service control manager: install, start, stop, and the dispatcher the
+service runs under), `agents.rs` (the agent the service starts in each logged-in session),
+`console.rs` (Ctrl-C for the daemon in the foreground) and `process.rs` (tests only: a child
+with or without administrator rights). `src/cli/windows.rs` puts them together: `daemon`,
+`service`, `load`, `close`, `probe`. The design is the forge's issue 7.
+
+- **The installer is an MSI that nfpm writes** (`packaging/windows/nfpm.yaml`,
+  `scripts/package-msi.sh`), on Linux, around the `desk-gate.exe` the `build` job of
+  `.github/workflows/windows.yml` built: its `msi` job. It registers nothing itself. Its three scripts in
+  `packaging/windows/package/` call `desk-gate service install` and `service uninstall`, so
+  there is one way a service is registered, and keep the machine's `PATH`. They are `.cmd`
+  because a PowerShell script hook fails under a Group Policy execution policy; the `PATH`
+  edit is an inline PowerShell command, which that policy does not cover. The `check-msi`
+  job runs `scripts/check-msi.ps1`: install, reinstall over the running service, uninstall.
+  Never change `upgrade_code`. WiX is not used: its current releases come with a fee
+  agreement.
+- **It is built and tested only in the mirror's CI** (`windows.yml`'s `build`, `msi` and
+  `check-msi`, and `windows-app`), on a runner
+  with administrator rights. Push the branch, wait for the mirror, then
+  `gh workflow run ci.yml -R pjrobot/desk-gate --ref <branch>`. The firewall tests add and
+  remove real filters under keys of their own (`Keys::for_tests`), and with
+  `DESK_GATE_TEST_WFP=required`, which CI sets, they fail if they cannot run.
+- **The gate is open only while a live daemon holds a dynamic session.** The block filters
+  are persistent; the permit and the drain filters must never be, and must be added through
+  the dynamic session only. A watchdog thread in `wfp.rs` removes them when `hold_open`
+  stops being called.
+- **The pipe says who the peer is, and only after the peer has sent something.** The server
+  reads the first request, then asks the pipe, then answers. Never take an identity from a
+  request.
+- **`identity.rs` is where SIDs become numbers.** 0 is a process with the Administrators
+  group enabled, which stands where root does in `control.rs`. The numbers last as long as
+  the process and are never stored.
+- **The desk user's agent may be elevated.** With UAC off, or as the built-in Administrator,
+  everything that user runs has the Administrators group enabled. So the pipe gives a `Who`
+  (the account's number, and whether it is an administrator), and `Who::uid` answers 0 only
+  for an administrator who is not the account at the desk. The daemon's session probe tells
+  `identity.rs` who is at the desk on every tick. `control.rs` knows none of this.
+- **The service is LocalSystem, on purpose.** The firewall engine's default access lets
+  administrators and a few named services add filters, not LocalService or NetworkService,
+  and starting the agent in a session (`WTSQueryUserToken`) needs LocalSystem. Its
+  privileges are cut down to the list in `service.rs`.
+- **It reports running only when the gate is in place**: filters loaded, pipe listening,
+  first verdict written. The control handler does nothing but send on a channel; never
+  block or lock in it.
+- **`C:\ProgramData\desk-gate` is trusted only by its owner and access list.** `secure.rs`
+  makes it, or takes an existing one only if SYSTEM or the Administrators group owns it, and
+  resets its access list. The config and the override file are read only if such an owner
+  owns them. ProgramData lets any user create directories, so do not skip these checks.
+- **A stop or a crash cuts established connections at once**, unlike Linux: the drain filter
+  lives in the dynamic session, which ends with the process. Moving it out of the session
+  would mean a filter that outlives a dead daemon, so it would need its own expiry first.
+- **The agent started by the service runs with `--service`** and ends when the daemon goes
+  away, so a restarted service does not collect agents. `agents.rs` is re-run every tick.
+- **The service tests change the machine** (the real service name, the real ProgramData
+  directory, the installed filter keys), so they run only with
+  `DESK_GATE_TEST_SERVICE=required`, which CI sets; anywhere else they print `SKIPPED`.
+  `DESK_GATE_TEST_CTRL_BREAK` and `DESK_GATE_TEST_SESSION_CHANGE` make the two steps a
+  machine may not allow into failures. They run the built `desk-gate.exe` beside the test
+  binary, and an "ordinary user" in them is this account with a restricted token.
+- **FFI is `windows-sys` declarations and nothing else.** `unsafe` is denied crate-wide; each
+  call sits in a small function with `#[allow(unsafe_code)]` and a `SAFETY` comment. Keep
+  parsing out of those functions (`tcp.rs` reads the table as bytes in safe code).
+- **`std::os::windows` is not used.** Handles are `Handle` in `platform/windows/mod.rs`, and
+  strings go through `wide`. Keeping to `windows-sys` alone is also what lets the Windows
+  modules be type-checked on Linux, where there is no Windows `std`.
+
 ## The tray app's layout
 
 - **`app/src-tauri/` is the shell**, a crate and a Cargo workspace of its own, with its own
   lockfile, so the webview's dependencies stay out of the daemon's. It depends on the root
   crate for the protocol types, the status line and the clock. `transport.rs` is the only
-  place that knows how the daemon is reached (a Unix socket; a named pipe on Windows goes
-  there). `gate.rs` and `menu_text.rs` are plain values and words, with the tests. `tray/`,
-  `window.rs` and `poller.rs` touch the desktop. `tray/mod.rs` decides what the tray shows
+  place that knows how the daemon is reached (a Unix socket; on Windows the named pipe,
+  through the root crate's `PipeStream`). `gate.rs` and `menu_text.rs` are plain values and
+  words, with the tests. `tray/`, `window.rs` and `poller.rs` touch the desktop. `tray/mod.rs` decides what the tray shows
   (picture, tooltip, menu rows) and what a choice does; `tray/sni.rs` draws it on Linux as a
   StatusNotifierItem (ksni) and `tray/native.rs` everywhere else with Tauri's tray. A change
   to the menu goes in `mod.rs`, never in one backend.
@@ -134,8 +222,17 @@ Use it to check a desktop or distribution before claiming it in the README or in
 - **`app/fixtures/` is shared by both sides' tests.** `reasons.json` lists every reason the
   daemon can give and the tray picture for it. `app-state.json` is what the shell sends the
   window, written by the shell's tests (`DESK_GATE_WRITE_FIXTURES=1 cargo test` rewrites it).
-- **The state icons are pixel art in `app/src/lib/icon-art.ts`.** The window draws them as SVG;
-  `pnpm icons` writes the tray's PNGs, and a test fails when they differ from the art.
+- **The state icons are the SVGs in `app/src/icons/`**, one for each `TrayState`. The window
+  uses them as masks over the theme's colours (`state-icon-*` in `app.css`). The tray shows
+  the PNGs in `app/src-tauri/icons/tray/`, drawn from the same shapes at each size; nothing
+  here generates them, so a changed SVG needs new PNGs beside it. The shell's tests check the
+  sizes and that the colours are the same.
+- **The app's own icon** (`app/src-tauri/icons/`) is the window's gate on an off-white tile. At
+  32 pixels and below, where the painting blurs, it is the tray's gate shape in brown. `tauri
+  icon` makes every size from one picture, so it would undo that.
+- **The gate in the window** is `app/src/art/gate.png`,
+  four poses of the gate side by side, shut to open, and `gate-art` in `app.css`
+  swings it by moving the background. A button or box gets its edge from `frame`.
 - **`pnpm screenshots`** (`app/scripts/screenshots.ts`) takes every scene in both themes from a
   headless Chromium over the mocked backend. The pictures in `docs/tray-app/` are made from
   those by hand; keep them few and small.
@@ -145,18 +242,27 @@ Use it to check a desktop or distribution before claiming it in the README or in
 Releases are published from the public GitHub mirror by `.github/workflows/release.yml`,
 when a tag arrives there.
 
+Before a release that changes the workflows, rehearse it: `gh workflow run release.yml -R
+pjrobot/desk-gate --ref <branch>` builds and checks every file, keeps them as artifacts and
+publishes nothing.
+
 1. In one PR: set `version` in `Cargo.toml` (and run `cargo check` so `Cargo.lock`
    follows), and turn `(unreleased)` in `CHANGELOG.md` into the date. Check the README's
-   requirements table and `docs/compatibility.md` still say only what has been run.
+   "What it has run on" table and `docs/compatibility.md` still say only what has been run. Run
+   `mise run dist x86_64`, then `mise run test-vm GUEST --previous <directory with the last
+   release's packages>` for `ubuntu`, `debian`, `fedora` and `arch`, and for `windows` with
+   `--package <the .msi from CI>`. They can run side by side.
 2. Merge, then tag the merge commit `v<version>` on Forgejo and push the tag.
 3. The push mirror carries the tag to GitHub. The workflow stops unless the tag equals
    the crate version and the changelog has a dated section for it. It then runs `check`,
    `deny` and `test-static`, builds static musl binaries for x86_64 and aarch64
    (`mise-tasks/dist`) and the packages around them, checks the tarballs
    (`scripts/check-dist.sh`), installs the packages in containers
-   (`scripts/check-packages.sh`), attests their build provenance, and publishes
-   `desk-gate-linux-<arch>.tar.gz`, `.deb`, `.rpm` and `.pkg.tar.zst` with a `.sha256`
-   beside each. The file names carry no version so that the README's
+   (`scripts/check-packages.sh`), and runs `windows.yml` as CI does. A last job, the only
+   one that may write, checks every checksum, attests the files' build provenance, and
+   publishes `desk-gate-linux-<arch>.tar.gz`, `.deb`, `.rpm` and `.pkg.tar.zst`, and
+   `desk-gate-windows-x86_64.msi` and `.exe` (unsigned), with a `.sha256` beside each.
+   `scripts/release-notes.sh` makes the notes from the changelog. The file names carry no version so that the README's
    `releases/latest/download/...` links keep working. A tag with a suffix
    (`v0.3.0-rc.1`) is published as a pre-release and does not become `latest`.
 4. Check the release: download a tarball and a package as the README says,
@@ -171,7 +277,9 @@ when a tag arrives there.
   `Enforcer::hold_open`: the gate is open only while it keeps being called.
 - **Never root.** The daemon needs `CAP_NET_ADMIN` and nothing else, and runs as its own
   user. It refuses to run as root, and tests check it (`refuse_root` in `src/cli.rs`, and
-  the real binary as uid 0 of a user namespace in `tests/cli.rs`).
+  the real binary as uid 0 of a user namespace in `tests/cli.rs`). Windows is the
+  exception, and a known cost: its service is LocalSystem, with its privileges cut down,
+  because nothing less can do the job there (see "Windows").
 - **The memory floor and the GPU-reset cooldown come before overrides** in the decision. An
   `allow` must never get past them.
 - **The state file's format is an interface**: `<allowed|blocked> <since> <reason>`, with the
@@ -179,18 +287,21 @@ when a tag arrives there.
   is a breaking change: say so in the changelog. The tests in `src/state.rs` and
   `src/decide.rs` pin it.
 - **So is what `status` prints**, including the `watcher not running` line on standard
-  output and exit status 1 when the daemon is down: 0.1's users and their scripts depend
-  on it. New information goes to standard error or to `--json`.
+  output and exit status 1 when the daemon is down: scripts depend on it.
+  New information goes to standard error or to `--json`. On Windows the line's hint names `desk-gate probe` instead of `nft`
+  (`NOT_RUNNING` in `src/state.rs`).
 - **So is the socket protocol** (`src/protocol.rs`): other programs speak it. Adding a
   request or an optional field is fine; changing or removing one is a breaking change.
 - **Only new connections are refused at once.** Established ones are reset after the drain
-  delay, never immediately, so in-flight calls can finish.
+  delay, never immediately, so in-flight calls can finish. On Linux this holds even when the
+  daemon is stopped or killed. On Windows it holds only while the daemon lives: a stop or a
+  crash cuts them at once (see "Windows").
 - **The table is desk-gate's own** (`inet desk_gate`, priority `filter - 5`). Never touch the
   distro firewall's tables.
-- **The README's requirements table and `docs/compatibility.md` are part of the product.** Don't claim a desktop,
+- **The README's "What it has run on" table and `docs/compatibility.md` are part of the product.** Don't claim a desktop,
   compositor, distribution or architecture that hasn't actually been run.
 - **The daemon trusts the socket, not the request.** Who a peer is comes from
-  `SO_PEERCRED`. Idle reports count only from the user whose session is at the desk, overrides
+  `SO_PEERCRED` (on Windows, from the pipe client's token). Idle reports count only from the user whose session is at the desk, overrides
   only from that user or root, and neither from a gated user.
 - **No agent means in use.** An unlocked session counts as idle only while that session's
   agent keeps saying so. A report that isn't repeated lapses, and so does one whose

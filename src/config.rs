@@ -1,8 +1,7 @@
 //! Settings, read from `/etc/desk-gate/desk-gate.toml`.
 //!
-//! The names are the bash version's `DESK_GATE_*` settings, lower-cased and
-//! without the prefix. Every one is optional. An unknown key is an error, so
-//! a misspelt setting is noticed, not silently ignored.
+//! Every setting is optional. An unknown key is an error, so a misspelt
+//! setting is noticed, not silently ignored.
 
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -84,8 +83,7 @@ impl Config {
         Ok(config)
     }
 
-    /// Reads `path`. A file that doesn't exist means the defaults, as with
-    /// the bash version; one that exists but can't be read or parsed is an
+    /// Reads `path`. A file that doesn't exist means the defaults; one that exists but can't be read or parsed is an
     /// error, since guessing would gate nobody.
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
         match std::fs::read_to_string(path) {
@@ -264,18 +262,26 @@ mod tests {
 
     #[test]
     fn the_example_file_parses_to_the_defaults() {
-        let example = include_str!("../desk-gate.toml.example");
-        assert_eq!(Config::parse(example).unwrap(), Config::default());
-        // Uncommented, every setting it documents is one the daemon knows,
-        // at the default the comment claims.
-        let uncommented: String = example
-            .lines()
-            .filter_map(|line| line.strip_prefix('#'))
-            .filter(|line| !line.starts_with(' ') && line.contains(" = "))
-            .map(|line| format!("{line}\n"))
-            .collect();
-        assert_eq!(uncommented.lines().count(), 11);
-        assert_eq!(Config::parse(&uncommented).unwrap(), Config::default());
+        // Windows's leaves out the GPU cooldown, which nothing sets off there.
+        for (example, settings) in [
+            (include_str!("../desk-gate.toml.example"), 11),
+            (
+                include_str!("../packaging/windows/desk-gate.toml.example"),
+                10,
+            ),
+        ] {
+            assert_eq!(Config::parse(example).unwrap(), Config::default());
+            // Uncommented, every setting it documents is one the daemon
+            // knows, at the default the comment claims.
+            let uncommented: String = example
+                .lines()
+                .filter_map(|line| line.strip_prefix('#'))
+                .filter(|line| !line.starts_with(' ') && line.contains(" = "))
+                .map(|line| format!("{line}\n"))
+                .collect();
+            assert_eq!(uncommented.lines().count(), settings);
+            assert_eq!(Config::parse(&uncommented).unwrap(), Config::default());
+        }
     }
 
     #[test]
@@ -344,8 +350,6 @@ mod tests {
         assert!(Config::load(&broken).unwrap_err().0.contains("broken.toml"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
-
-    // load.bats: "load gates existing users by uid and skips missing ones".
     #[test]
     fn users_are_looked_up_and_missing_ones_skipped() {
         let passwd =

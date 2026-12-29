@@ -591,9 +591,16 @@ pub(crate) mod tests {
         if std::env::var_os("DESK_GATE_WRITE_FIXTURES").is_some() {
             std::fs::write(path, &sent).unwrap();
         }
+        // The fixture is Linux's. The one thing Windows says differently is
+        // the hint in the not-running line.
+        let fixture = std::fs::read_to_string(path).unwrap();
+        #[cfg(windows)]
+        let fixture = fixture.replace(
+            "desk-gate: watcher not running; clients blocked (if the table is loaded: sudo nft list table inet desk_gate)",
+            NOT_RUNNING,
+        );
         assert_eq!(
-            std::fs::read_to_string(path).unwrap(),
-            sent,
+            fixture, sent,
             "fixtures/app-state.json is out of date: run the tests once with DESK_GATE_WRITE_FIXTURES=1"
         );
     }

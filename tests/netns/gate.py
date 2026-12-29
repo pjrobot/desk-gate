@@ -387,7 +387,7 @@ def main():
     check("still nobody else's connection was touched", alive(local, server.end_of(local)) and alive(server.end_of(local6), local6) and user_says(other, "send") == "alive")
     check("ExecStopPost's `close` works on the table", gate.cli("close").returncode == 0)
 
-    print("# `close` meets a table that is not this version's (an upgrade from 0.1), then none")
+    print("# `close` meets a table that is not this version's, then none")
     sh(NFT, "delete", "table", "inet", "desk_gate")
     sh(NFT, "add", "table", "inet", "desk_gate")
     sh(NFT, "add", "set", "inet", "desk_gate", "gated", "{ type ipv4_addr; }")
