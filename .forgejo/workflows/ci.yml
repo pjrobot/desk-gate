@@ -1,6 +1,6 @@
 name: CI
 
-# Two jobs, chained. `check`: shellcheck, rustfmt, clippy and the tests;
+# Three jobs, chained. `check`: shellcheck, rustfmt, clippy and the tests;
 # cargo-deny on the dependencies; the tests again as a static musl build; the
 # release tarballs for both architectures, built and checked as the release
 # workflow builds them; then a TruffleHog scan of the whole history. `app`:
@@ -11,8 +11,10 @@ name: CI
 #
 # The mirror's workflow has two more jobs, `windows` and `tray`, which build
 # and test what is for Windows and the tray app's packages. They are not here
-# because this forge's runners are Linux only, and containers themselves. A change to anything under a `cfg(windows)` is
-# checked by running the mirror's workflow on its branch.
+# because this forge's runners are Linux only, and containers themselves. The third job here,
+# `github`, waits for the mirror's run on the pull request's commit and ends as it did, so
+# that nothing is merged before Windows has been checked. It comes last, when the mirror
+# has nearly finished, to keep a runner for as short a time as it can.
 on:
   push:
     branches: [main]
@@ -117,3 +119,16 @@ jobs:
 
       - name: Audit the dependencies (app shell)
         run: mise-tasks/deny-app
+
+  github:
+    if: github.event_name == 'pull_request'
+    needs: app
+    runs-on: docker
+    timeout-minutes: 45
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+
+      - name: Wait for the GitHub mirror's CI on this commit
+        run: node scripts/wait-for-github.mjs "$COMMIT"
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha }}

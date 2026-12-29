@@ -51,6 +51,8 @@ stay the same. Only the checkout action differs there: each forge has its own
 (`data.forgejo.org/actions/checkout`, `actions/checkout`), versioned separately. The mirror's
 workflow also has `windows` and `tray`, which call `.github/workflows/windows.yml` and
 `tray.yml`, as the release does. Forgejo has no Windows runner, and leaves both to the mirror.
+Its own third job, `github`, waits for the mirror's run on a pull request's commit
+(`scripts/wait-for-github.mjs`), so a pull request can't be merged before those have passed.
 
 The tray app's tasks need more: Node and pnpm (`app/.node-version`, `packageManager` in
 `app/package.json`), and for the shell the development packages of WebKitGTK 4.1 and the tray
@@ -167,8 +169,7 @@ with or without administrator rights). `src/cli/windows.rs` puts them together: 
   agreement.
 - **It is built and tested only in the mirror's CI** (`windows.yml`'s `build`, `app`,
   `msi` and `check-msi`), on a runner
-  with administrator rights. Push the branch, wait for the mirror, then
-  `gh workflow run ci.yml -R pjrobot/desk-gate --ref <branch>`. The firewall tests add and
+  with administrator rights. Pushing a branch starts it there. The firewall tests add and
   remove real filters under keys of their own (`Keys::for_tests`), and with
   `DESK_GATE_TEST_WFP=required`, which CI sets, they fail if they cannot run.
 - **The gate is open only while a live daemon holds a dynamic session.** The block filters

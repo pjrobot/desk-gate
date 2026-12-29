@@ -5,9 +5,10 @@ name: CI
 # two jobs they share (`check`, `app`) doing the same thing. `windows`
 # and `tray` are here only: Forgejo's runners are Linux, and the packages are
 # checked in containers, which its jobs already are.
+# Every branch, as Forgejo's `github` job waits for the run on a pull request's commit.
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
 
