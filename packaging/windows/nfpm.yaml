@@ -1,13 +1,16 @@
 # desk-gate's Windows installer (an MSI), for nfpm: the same tool that makes
 # the Linux packages. scripts/package-msi.sh runs it from inside a staging
-# directory that holds desk-gate.exe, LICENSE.txt, the example config and
+# directory that holds the two programs, LICENSE.txt, the example config and
 # packaging/windows/package/: every `src` and script below is a path there.
 # It sets:
 #   PKG_VERSION      the version in Cargo.toml
 #   PKG_MSI_VERSION  its numbers only: an MSI's version has no "-rc.1"
 #
-# The installer copies the program into Program Files, where only
-# administrators can change it, and then asks the program itself to do the
+# The tray app comes in the same installer: Windows 11 has the web view it
+# draws with, so unlike on Linux it brings nothing else in.
+#
+# The installer copies the programs into Program Files, where only
+# administrators can change it, and then asks desk-gate itself to do the
 # rest: "desk-gate service install" registers the service and writes a config
 # if there is none, exactly as it does by hand. The service is desk-gate's own
 # to register, so there is no `services:` entry here.
@@ -23,6 +26,8 @@ license: MIT
 contents:
   - src: desk-gate.exe
     dst: /Program Files/desk-gate/desk-gate.exe
+  - src: desk-gate-tray.exe
+    dst: /Program Files/desk-gate/desk-gate-tray.exe
   - src: LICENSE.txt
     dst: /Program Files/desk-gate/LICENSE.txt
   - src: desk-gate.toml.example
@@ -44,5 +49,11 @@ msi:
   # older one.
   upgrade_code: "{7A294F84-F94F-48E4-9870-A5685BDF560A}"
   install_dir: desk-gate
+  shortcuts: # in the Start menu
+    - name: desk-gate
+      target: /Program Files/desk-gate/desk-gate-tray.exe
+      # Without this the Start menu and the taskbar show a blank page.
+      icon: desk-gate-tray.exe
+      description: See whether automated clients may use this desktop's GPU, and let them in or keep them out
   upgrade:
     downgrade_error_message: A newer version of desk-gate is already installed.

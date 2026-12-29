@@ -12,7 +12,7 @@ short. Detail goes in `docs/` (installing, integrating, troubleshooting, what it
 on), and the README links there.
 
 The tray app (`app/`) is a Tauri app that shows the daemon's state and asks it for
-overrides. It is not released. `docs/tray-app.md` says what it is and what has been run.
+overrides. It is released with desk-gate, under the same version. `docs/tray-app.md` says what it is and what has been run.
 
 ## Commands
 
@@ -25,6 +25,7 @@ mise run test-vm ubuntu  # a package on a real desktop, in a virtual machine (se
 mise run deny         # cargo-deny: advisories, licences, bans, sources (needs cargo-deny)
 mise run test-static  # the tests as a static musl build (needs the musl target)
 mise run dist         # static binaries, release tarballs and packages into target/dist (needs both musl targets and nfpm)
+mise run dist-app     # the tray app's packages, into target/dist beside those (run it after dist)
 mise run check-app       # the tray app: the four below, in order
 mise run lint-app        # its window: Biome, tsc, the npm licence check
 mise run test-app        # its Vitest suite, then vite build
@@ -48,8 +49,8 @@ toolchain, the musl targets). The Forgejo workflow (`.forgejo/`) and the GitHub 
 (`.github/`) both run them, and the steps of the two jobs they share (`check`, `app`) must
 stay the same. Only the checkout action differs there: each forge has its own
 (`data.forgejo.org/actions/checkout`, `actions/checkout`), versioned separately. The mirror's
-workflow also has `windows` and `windows-app`, which Forgejo cannot run: its runners are
-Linux. `windows` calls `.github/workflows/windows.yml`, which the release calls too.
+workflow also has `windows` and `tray`, which call `.github/workflows/windows.yml` and
+`tray.yml`, as the release does. Forgejo has no Windows runner, and leaves both to the mirror.
 
 The tray app's tasks need more: Node and pnpm (`app/.node-version`, `packageManager` in
 `app/package.json`), and for the shell the development packages of WebKitGTK 4.1 and the tray
@@ -115,6 +116,11 @@ Use it to check a desktop or distribution before claiming it in the README or in
   against the real loop and socket over fake backends. `tests/install.rs` stages the install route into a temporary
   `DESTDIR`. A test that cannot run where it is calls `skipped`, which prints `SKIPPED`
   past the harness's capture: look for it in a CI log before trusting a green run.
+- **`install.sh`**, at the root, is the script a person downloads and runs. It picks this
+  system's packages from the latest release, checks them and hands them to the package
+  manager. `scripts/check-packages.sh` runs it for real in four distributions, with
+  `DESK_GATE_RELEASES` standing in for the releases page. Its last line calls `main`, so that a
+  download cut short does nothing. It is not `packaging/linux/install.sh`, the tarball's.
 - **`packaging/linux/`** has the daemon's unit, the agent's user unit, the sysusers entry,
   `install.sh` and `uninstall.sh`. **`packaging/completions/`** has the three completion
   scripts, written by hand and compiled into the binary (`desk-gate completions`).
@@ -130,6 +136,11 @@ Use it to check a desktop or distribution before claiming it in the README or in
   removal stop it and delete the firewall table. They enable and start nothing.
   `scripts/check-packages.sh` installs and removes each package in a Debian, Fedora and
   Arch container (podman or docker); only the GitHub workflows run it.
+- **`scripts/package-tray.sh`** makes the tray app's packages (`packaging/linux/tray/`). They are
+  separate because the app needs a desktop, GTK and WebKitGTK, which desk-gate must not bring
+  to a machine nobody sits at. `.github/workflows/tray.yml` builds them on Debian 12, on
+  purpose an old one: the program runs only where glibc is at least as new. The desktop entry
+  keeps the program's name, or a Wayland desktop shows the window without its icon.
 
 ## Windows
 
@@ -145,8 +156,8 @@ with or without administrator rights). `src/cli/windows.rs` puts them together: 
 `service`, `load`, `close`, `probe`. The design is the forge's issue 7.
 
 - **The installer is an MSI that nfpm writes** (`packaging/windows/nfpm.yaml`,
-  `scripts/package-msi.sh`), on Linux, around the `desk-gate.exe` the `build` job of
-  `.github/workflows/windows.yml` built: its `msi` job. It registers nothing itself. Its three scripts in
+  `scripts/package-msi.sh`), on Linux, around the `desk-gate.exe` and `desk-gate-tray.exe` that
+  the `build` and `app` jobs of `.github/workflows/windows.yml` built: its `msi` job. It registers nothing itself. Its three scripts in
   `packaging/windows/package/` call `desk-gate service install` and `service uninstall`, so
   there is one way a service is registered, and keep the machine's `PATH`. They are `.cmd`
   because a PowerShell script hook fails under a Group Policy execution policy; the `PATH`
@@ -154,8 +165,8 @@ with or without administrator rights). `src/cli/windows.rs` puts them together: 
   job runs `scripts/check-msi.ps1`: install, reinstall over the running service, uninstall.
   Never change `upgrade_code`. WiX is not used: its current releases come with a fee
   agreement.
-- **It is built and tested only in the mirror's CI** (`windows.yml`'s `build`, `msi` and
-  `check-msi`, and `windows-app`), on a runner
+- **It is built and tested only in the mirror's CI** (`windows.yml`'s `build`, `app`,
+  `msi` and `check-msi`), on a runner
   with administrator rights. Push the branch, wait for the mirror, then
   `gh workflow run ci.yml -R pjrobot/desk-gate --ref <branch>`. The firewall tests add and
   remove real filters under keys of their own (`Keys::for_tests`), and with
@@ -246,10 +257,10 @@ Before a release that changes the workflows, rehearse it: `gh workflow run relea
 pjrobot/desk-gate --ref <branch>` builds and checks every file, keeps them as artifacts and
 publishes nothing.
 
-1. In one PR: set `version` in `Cargo.toml` (and run `cargo check` so `Cargo.lock`
-   follows), and turn `(unreleased)` in `CHANGELOG.md` into the date. Check the README's
+1. In one PR: set `version` in `Cargo.toml`, `app/src-tauri/Cargo.toml` and `app/package.json`
+   (and run `cargo check` in both crates so each `Cargo.lock` follows), and turn `(unreleased)` in `CHANGELOG.md` into the date. Check the README's
    "What it has run on" table and `docs/compatibility.md` still say only what has been run. Run
-   `mise run dist x86_64`, then `mise run test-vm GUEST --previous <directory with the last
+   `mise run dist x86_64` and `mise run dist-app`, then `mise run test-vm GUEST --previous <directory with the last
    release's packages>` for `ubuntu`, `debian`, `fedora` and `arch`, and for `windows` with
    `--package <the .msi from CI>`. They can run side by side.
 2. Merge, then tag the merge commit `v<version>` on Forgejo and push the tag.
@@ -261,7 +272,8 @@ publishes nothing.
    (`scripts/check-packages.sh`), and runs `windows.yml` as CI does. A last job, the only
    one that may write, checks every checksum, attests the files' build provenance, and
    publishes `desk-gate-linux-<arch>.tar.gz`, `.deb`, `.rpm` and `.pkg.tar.zst`, and
-   `desk-gate-windows-x86_64.msi` and `.exe` (unsigned), with a `.sha256` beside each.
+   `desk-gate-tray-linux-x86_64`'s three packages, `desk-gate-windows-x86_64.msi` and `.exe`
+   (unsigned), with a `.sha256` beside each, and `install.sh`.
    `scripts/release-notes.sh` makes the notes from the changelog. The file names carry no version so that the README's
    `releases/latest/download/...` links keep working. A tag with a suffix
    (`v0.3.0-rc.1`) is published as a pre-release and does not become `latest`.

@@ -40,28 +40,25 @@ It works with anything that listens on a TCP port: Ollama, llama.cpp, ComfyUI an
   </picture>
 </p>
 
-The window above is the [tray app](docs/tray-app.md). It is not in the releases yet, so for
-now you build it yourself. Everything it does, the command line does too.
+The window above is the [tray app](docs/tray-app.md). Everything it does, the command line
+does too.
 
 ## Install
 
-desk-gate runs on Linux with systemd. There is a [Windows preview](docs/windows.md), not
-signed and so far run only in CI and a virtual machine. macOS is planned.
-
-**1. Install the package** for Debian or Ubuntu, Fedora or openSUSE, or Arch:
+**1. Get the packages.** On Debian, Ubuntu, Fedora, openSUSE or Arch:
 
 ```sh
-arch=$(uname -m)   # x86_64 or aarch64
-ext=deb            # or rpm, or pkg.tar.zst
-curl -fsSLO "https://github.com/pjrobot/desk-gate/releases/latest/download/desk-gate-linux-$arch.$ext"
-curl -fsSLO "https://github.com/pjrobot/desk-gate/releases/latest/download/desk-gate-linux-$arch.$ext.sha256"
-sha256sum -c "desk-gate-linux-$arch.$ext.sha256"
-
-sudo apt install "./desk-gate-linux-$arch.deb"          # Debian, Ubuntu
-sudo dnf install "./desk-gate-linux-$arch.rpm"          # Fedora
-sudo zypper install --allow-unsigned-rpm "./desk-gate-linux-$arch.rpm"   # openSUSE
-sudo pacman -U "./desk-gate-linux-$arch.pkg.tar.zst"    # Arch
+curl -fsSLO https://github.com/pjrobot/desk-gate/releases/latest/download/install.sh
+less install.sh    # optional: it is short
+sh install.sh      # add --no-app on a machine you don't sit at
 ```
+
+It downloads desk-gate and the tray app, checks them against their checksums, and hands them
+to your package manager. [Installing, in full](docs/installing.md) covers doing that by hand,
+and other distributions.
+
+On **Windows 11** there is [an installer](docs/windows.md). It is a preview: not signed, and so
+far run only in CI and a virtual machine. macOS is planned.
 
 **2. Say who to gate**, in `/etc/desk-gate/desk-gate.toml`:
 
@@ -79,11 +76,10 @@ systemctl --user enable --now desk-gate-agent   # as yourself: notices when you'
 desk-gate status
 ```
 
-Now lock the screen: `desk-gate status`, or a request from the gated machine, shows the gate
-open. After you change the config, run `sudo systemctl restart desk-gate`.
+Now lock the screen, and a request from the gated machine gets in. Open **desk-gate** from your
+applications menu to watch it and to overrule it. After you change the config, run `sudo systemctl restart desk-gate`.
 
-[Installing, in full](docs/installing.md) covers other distributions, checking a download, and
-what an upgrade or a removal does.
+Run `install.sh` again to upgrade.
 
 ## Use
 

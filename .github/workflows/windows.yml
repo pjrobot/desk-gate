@@ -1,10 +1,11 @@
 name: Windows
 
-# The Windows program, tested, built and wrapped in its installer, and the
-# installer tried on a machine. CI and the release both call this, so a
-# release holds exactly what CI checks. It leaves two artifacts in the run
-# that called it: desk-gate-windows-x86_64 (the program) and
-# desk-gate-windows-x86_64-msi (the installer and its checksum).
+# The Windows program and the tray app, tested, built and wrapped in one
+# installer, and the installer tried on a machine. CI and the release both
+# call this, so a release holds exactly what CI checks. It leaves three
+# artifacts in the run that called it: desk-gate-windows-x86_64 (the program),
+# desk-gate-tray-windows-x86_64 (the app) and desk-gate-windows-x86_64-msi
+# (the installer and its checksum).
 on:
   workflow_call:
 
@@ -87,11 +88,82 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The tray app on Windows. The window's own tests run on Linux (`app` in
+  # ci.yml); here it is built, as the shell embeds it, and the shell is tested
+  # for its end of the named pipe. Node is the pinned one, as there.
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - name: Keep the repository's line endings
+        working-directory: .
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup toolchain install
+          cargo --version
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: app/.node-version
+
+      - name: Check that Node is the pinned one
+        shell: bash
+        run: test "$(node --version)" = "v$(cat .node-version)"
+
+      - name: Enable the pinned pnpm
+        run: corepack enable
+
+      - name: Build the window
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Lint (app shell)
+        working-directory: app/src-tauri
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test (app shell)
+        working-directory: app/src-tauri
+        run: cargo test --locked
+
+      # In bash: PowerShell keeps the `--` for itself.
+      - name: Build the release program
+        shell: bash
+        run: pnpm tauri build --no-bundle -- --locked
+
+      # As for desk-gate.exe in `build`, except that Tauri links the C library
+      # itself (api-ms-win-crt-*) from Windows, which has had it since 10. What a
+      # new Windows lacks is the compiler's own runtime.
+      - name: The program needs nothing that Windows does not have
+        shell: pwsh
+        working-directory: app/src-tauri
+        run: |
+          $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes('target/release/desk-gate-tray.exe'))
+          $found = [regex]::Matches($text, '(?i)(vcruntime|msvcp)[\w-]*\.dll').Value | Sort-Object -Unique
+          if ($found) { throw "it loads $($found -join ', ')" }
+
+      - name: Keep the program
+        uses: actions/upload-artifact@v7
+        with:
+          name: desk-gate-tray-windows-x86_64
+          path: app/src-tauri/target/release/desk-gate-tray.exe
+          if-no-files-found: error
+          retention-days: 14
+
   # The Windows installer. nfpm writes the MSI itself, so it is built here on
-  # Linux, around the binary the `build` job built, with the same pinned
+  # Linux, around the programs `build` and `app` built, with the same pinned
   # nfpm that makes the Linux packages.
   msi:
-    needs: build
+    needs: [build, app]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -102,13 +174,18 @@ jobs:
           name: desk-gate-windows-x86_64
           path: target/windows
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: desk-gate-tray-windows-x86_64
+          path: target/windows
+
       - name: Install nfpm
         run: |
           scripts/install-ci-tools.sh "$RUNNER_TEMP/tools"
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
 
       - name: Build the installer
-        run: scripts/package-msi.sh target/windows/desk-gate.exe target/windows
+        run: scripts/package-msi.sh target/windows/desk-gate.exe target/windows/desk-gate-tray.exe target/windows
 
       - name: Keep the installer
         uses: actions/upload-artifact@v7
