@@ -372,6 +372,7 @@ power_state: {mode: poweroff, timeout: 60}
 
     def log_in_anew(self):
         """Ends the session and starts another."""
+        self.vm.run(self.autologin_off)
         self.log_in()
 
     def save_logs(self, directory):
