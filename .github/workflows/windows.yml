@@ -140,13 +140,15 @@ jobs:
         shell: bash
         run: pnpm tauri build --no-bundle -- --locked
 
-      # As for desk-gate.exe in `build`.
+      # As for desk-gate.exe in `build`, except that Tauri links the C library
+      # itself (api-ms-win-crt-*) from Windows, which has had it since 10. What a
+      # new Windows lacks is the compiler's own runtime.
       - name: The program needs nothing that Windows does not have
         shell: pwsh
         working-directory: app/src-tauri
         run: |
           $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes('target/release/desk-gate-tray.exe'))
-          $found = [regex]::Matches($text, '(?i)(vcruntime|msvcp|api-ms-win-crt)[\w-]*\.dll').Value | Sort-Object -Unique
+          $found = [regex]::Matches($text, '(?i)(vcruntime|msvcp)[\w-]*\.dll').Value | Sort-Object -Unique
           if ($found) { throw "it loads $($found -join ', ')" }
 
       - name: Keep the program
