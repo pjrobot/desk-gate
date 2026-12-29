@@ -181,6 +181,7 @@ class Run:
         self.in_use()
         if self.app_package:
             guest.install_app(self.app_package)
+            self.in_use()  # it can take longer than idle_minutes
         self.becomes("installed: still refused", False, AT_ONCE)
         time.sleep(10)  # a desktop takes a few seconds to notice a new menu entry
         guest.open_app()
