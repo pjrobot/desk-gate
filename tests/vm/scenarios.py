@@ -231,8 +231,8 @@ class Run:
         self.guest.remove()
         left = self.guest.left_behind()
         self.check("nothing is left behind", not left, ", ".join(left))
-        if self.guest.agent_pid():
-            print("note: the session's agent goes on running, to no effect, until logout", flush=True)
+        stopped = wait_until(lambda: not self.guest.agent_pid(), 15)
+        self.check("the session's agent stopped after uninstall", stopped)
         self.check("the config is kept", self.guest.config() == CONFIG)
         self.check("the client gets in, desk in use or not", self.vm.gated_in())
         self.firewall_untouched()

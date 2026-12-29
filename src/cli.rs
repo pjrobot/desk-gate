@@ -1033,10 +1033,22 @@ fn run_agent(stay: bool) -> ExitCode {
     // has already said that the daemon is another version.
     let mut reconnected = false;
     let mut differs_said = false;
+    let mut missing_program_checks = 0;
     loop {
         let mut client = match Client::connect(&run) {
             Ok(client) => client,
             Err(e) => {
+                if !agent::installed_program_exists() {
+                    missing_program_checks += 1;
+                    if missing_program_checks >= 2 {
+                        eprintln!("desk-gate agent: the installed program was removed; ending");
+                        // The user unit has Restart=always. This deliberate exit
+                        // must not start the now-missing program every five seconds.
+                        return ExitCode::from(78);
+                    }
+                } else {
+                    missing_program_checks = 0;
+                }
                 if !stay {
                     return fail(format!("agent: no daemon to report to ({e})"));
                 }
