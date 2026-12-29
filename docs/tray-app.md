@@ -7,7 +7,8 @@ desk override it. On Linux it is a package of its own, `desk-gate-tray`, which
 
 It is a client and nothing more. It holds no privileges and never touches the firewall. It
 asks the daemon over the same socket as the command line, and the daemon decides whether this
-user may override: the person whose session is at the desk, or root, and never a gated user.
+user may override: the person whose session is at the desk, or an administrator, and never a
+gated user.
 When the daemon turns a request down, the app shows the daemon's own words.
 
 ## What it shows
@@ -33,8 +34,15 @@ the reason in plain words and since when. A switch says who decides: Allow, Auto
 daemon decides, which is the usual state) or Block. Under it is how long an Allow or a Block
 lasts, up to seven days; picking a length while one is in force changes it, counted from now.
 Below those are three pages, each with a way back: who is gated, the changes seen since the
-app started, and settings (starting at login, the raw status line, the version). Closing the
-window leaves the app in the tray. It is light or dark as the system is.
+app started, and settings. Closing the window leaves the app in the tray. It is light or dark
+as the system is.
+
+**Changing the settings.** "Who is gated" adds a client, by a machine's address or the name of
+a user on this one, and takes one out. Settings has the gated ports, how long counts as idle,
+how long open connections get to finish, the memory to keep free and the wait after a GPU
+reset. A change works at once, with no restart and no password, and is written into
+`desk-gate.toml`, as `desk-gate config` does it. The daemon takes one from whoever may
+override.
 
 ![The window in the light theme](tray-app/window-light.png)
 ![The window in the dark theme](tray-app/window-dark.png)
@@ -67,11 +75,13 @@ Started a second time, it shows the window of the copy already running.
 - **Run, installed from its package in virtual machines** (`mise run test-vm`), on Ubuntu 26.04 and
   Fedora 45 (GNOME) and Debian 13 and Arch Linux (KDE Plasma). The app was opened from the
   desktop's own search. Allow and Automatic, chosen in the window with the keyboard, and the
-  choices in the tray's menu let a real client in and kept it out.
+  choices in the tray's menu let a real client in and kept it out. A client added in the window
+  was refused at once, and let in again once taken out.
   The menu was driven by the message a tray sends for a click, not with a mouse.
 - **Run on Windows 11, installed from the installer in a virtual machine.** The app was opened
   from Windows' own search, and Allow and Automatic, chosen in the window with the keyboard,
-  let a real client in and kept it out. The icon in the tray and its menu were not tried.
+  let a real client in and kept it out. So did adding and taking out a client there. The icon in
+  the tray and its menu were not tried.
 - **Not run:** a mouse click on the icon or its menu, the login entry, any other desktop, macOS.
 - **The tray needs a StatusNotifierItem host.** KDE Plasma has one. GNOME needs the
   AppIndicator extension; without it there is no icon, and starting the app again opens the

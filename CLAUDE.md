@@ -51,6 +51,8 @@ stay the same. Only the checkout action differs there: each forge has its own
 (`data.forgejo.org/actions/checkout`, `actions/checkout`), versioned separately. The mirror's
 workflow also has `windows` and `tray`, which call `.github/workflows/windows.yml` and
 `tray.yml`, as the release does. Forgejo has no Windows runner, and leaves both to the mirror.
+Its own third job, `github`, waits for the mirror's run on a pull request's commit
+(`scripts/wait-for-github.mjs`), so a pull request can't be merged before those have passed.
 
 The tray app's tasks need more: Node and pnpm (`app/.node-version`, `packageManager` in
 `app/package.json`), and for the shell the development packages of WebKitGTK 4.1 and the tray
@@ -100,8 +102,8 @@ Use it to check a desktop or distribution before claiming it in the README or in
   the decision: a pure function from the session, the override, memory, the last GPU fault and
   the time to allow or block and the reason. `src/daemon.rs` is one tick of the loop around it,
   generic over the backends and tested against fakes. `src/control.rs` is who may ask the
-  daemon for what. `src/ruleset.rs` renders the nftables text. `src/state.rs`,
-  `src/protocol.rs` and `src/config.rs` are the formats.
+  daemon for what. `src/settings.rs` reads `desk-gate.toml` and writes changes into it.
+  `src/ruleset.rs` renders the nftables text. `src/state.rs`, `src/protocol.rs` and `src/config.rs` are the formats.
 - **What touches the machine is behind the traits in `src/platform/mod.rs`**: `Enforcer`,
   `SessionProbe`, `IdleSource`, `MemoryProbe`, `GpuFaultProbe`. `src/platform/linux/` holds
   Linux's implementations and `src/platform/windows/` Windows's. Another operating system is
@@ -167,8 +169,7 @@ with or without administrator rights). `src/cli/windows.rs` puts them together: 
   agreement.
 - **It is built and tested only in the mirror's CI** (`windows.yml`'s `build`, `app`,
   `msi` and `check-msi`), on a runner
-  with administrator rights. Push the branch, wait for the mirror, then
-  `gh workflow run ci.yml -R pjrobot/desk-gate --ref <branch>`. The firewall tests add and
+  with administrator rights. Pushing a branch starts it there. The firewall tests add and
   remove real filters under keys of their own (`Keys::for_tests`), and with
   `DESK_GATE_TEST_WFP=required`, which CI sets, they fail if they cannot run.
 - **The gate is open only while a live daemon holds a dynamic session.** The block filters
@@ -318,6 +319,17 @@ publishes nothing.
 - **No agent means in use.** An unlocked session counts as idle only while that session's
   agent keeps saying so. A report that isn't repeated lapses, and so does one whose
   connection closes.
+- **`desk-gate.toml` is the only settings file.** What `desk-gate config` or the app changes is
+  written into it by the daemon (`src/settings.rs`): the one value, with every comment and the
+  rest of the file as they were. The file is read again for each change, so what someone typed
+  there since is kept. On Linux the unit's `ExecStartPre=+` gives the daemon's group the
+  directory, and `ReadWritePaths=` opens it.
+- **The settings are changed by whoever may override**: the user at the desk, or root, and
+  nobody is asked for a password. A gated user may change nothing. Root and the user at the
+  desk can't be gated, as nobody would be left to undo it.
+- **A change is in force before it is kept.** The firewall takes the new gate, blocked, then the
+  file is written, and only then does the daemon work to it. If either fails, the old gate goes
+  back. Only the decision loop does this; the socket's threads hand it the change and wait.
 - **`decide` stays pure.** No clock, file or environment is read in `src/decide.rs`; what
   it needs is passed in.
 - **No C libraries.** Every dependency is Rust down to the system calls, which is what lets
@@ -342,8 +354,8 @@ publishes nothing.
   `src/daemon.rs`), never "everything it doesn't know": the directory is whatever
   `DESK_GATE_RUN` says.
 - **(Tray app) A client only.** It never touches the firewall, holds no privileges, and sends
-  the daemon nothing but `status`, `override` and `auto`. Who may override is the daemon's
-  decision; a refusal is shown in the daemon's words.
+  the daemon nothing but `status`, `override`, `auto`, `settings`, `add`, `remove` and `set`. Who may
+  do what is the daemon's decision; a refusal is shown in the daemon's words.
 - **(Tray app) The protocol's types are not copied.** The shell uses the root crate's. The
   window's TypeScript describes the JSON, and the shared fixtures fail one side's tests when
   the other changes it. A new reason in `src/decide.rs` fails the shell's tests until it is

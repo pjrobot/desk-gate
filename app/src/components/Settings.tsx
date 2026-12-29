@@ -1,17 +1,54 @@
 import { useId } from "react";
+import type { DaemonSettings } from "@/lib/protocol.ts";
+import { listed, NUMBER_NAMES, typedPort } from "@/lib/settings.ts";
+import { EditableList, type OnChange } from "./EditableList.tsx";
+import { NumberSetting } from "./NumberSetting.tsx";
 
-/** The app's own setting, and what is not needed day to day: the raw status, and what this is. */
+/** The ports the gate shuts, which are the same for every client. */
+export function Ports({
+  settings,
+  busy,
+  onChange,
+}: {
+  settings: DaemonSettings;
+  busy: boolean;
+  onChange: OnChange;
+}) {
+  return (
+    <EditableList
+      label="Gate another port"
+      hint="The TCP port of a service here, such as 11434 for Ollama."
+      empty="None, so the gate shuts nothing."
+      entries={listed(settings, "ports")}
+      busy={busy}
+      read={typedPort}
+      onChange={onChange}
+    />
+  );
+}
+
+/** The app's own setting, the daemon's, and what is not needed day to day. */
 export function Settings({
   startsAtLogin,
   onStartsAtLogin,
   version,
   statusLine,
+  settings,
+  busy,
+  onChange,
+  onPorts,
 }: {
   /** Null while it is not known, or when this system cannot do it. */
   startsAtLogin: boolean | null;
   onStartsAtLogin: (on: boolean) => void;
   version: string;
   statusLine: string;
+  /** Null until the daemon has said, or when it will not. */
+  settings: DaemonSettings | null;
+  busy: boolean;
+  onChange: OnChange;
+  /** Opens the gated ports. */
+  onPorts: () => void;
 }) {
   const id = useId();
   return (
@@ -40,10 +77,39 @@ export function Settings({
           Start in the tray when I log in
         </label>
       </div>
-      <p>
-        The daemon decides who may override: the person at the desk, or an administrator. No
-        override gets past the memory floor or the GPU cooldown.
-      </p>
+      {settings && (
+        <div className="-mt-3 flex flex-col divide-y divide-border border-b border-border">
+          <button
+            type="button"
+            onClick={onPorts}
+            className="flex min-h-9 w-full items-center gap-3 px-1 text-left text-sm text-fg hover:bg-raised"
+          >
+            <span className="shrink-0">Gated ports</span>
+            <span className="min-w-0 flex-1 truncate text-right text-muted">
+              {settings.ports.join(", ") || "none"}
+            </span>
+            <svg
+              viewBox="0 0 5 8"
+              aria-hidden="true"
+              focusable="false"
+              shapeRendering="crispEdges"
+              className="h-3 w-3 shrink-0 fill-fg"
+            >
+              <path d="M0 0h2v1h1v1h1v1h1v2h-1v1h-1v1h-1v1h-2v-1h1v-1h1v-1h1v-2h-1v-1h-1v-1h-1z" />
+            </svg>
+          </button>
+          {NUMBER_NAMES.map((name) => (
+            <NumberSetting
+              key={name}
+              name={name}
+              setting={settings[name]}
+              busy={busy}
+              onChange={onChange}
+            />
+          ))}
+        </div>
+      )}
+      {settings && <p className="break-words">These are kept in {settings.file}.</p>}
       {statusLine && <p className="break-words font-mono">{statusLine}</p>}
       <p>
         desk-gate tray {version}. Closing this window leaves it in the tray; Quit is in the tray's

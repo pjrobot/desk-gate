@@ -36,6 +36,12 @@ RuntimeDirectory=desk-gate
 RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes
 
+# `desk-gate config` and the tray app have the daemon write what they change
+# into /etc/desk-gate/desk-gate.toml. It replaces the file whole, so it needs
+# the directory: `+` runs this one line as root, to give its group that.
+ExecStartPre=+/usr/bin/install -d -g desk-gate -m 0775 /etc/desk-gate
+ReadWritePaths=-/etc/desk-gate
+
 # The daemon loads the table, with the clients blocked, before it does
 # anything else.
 ExecStart=/usr/local/bin/desk-gate daemon

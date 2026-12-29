@@ -75,12 +75,16 @@ export function trayState(verdict: string, reason: string): TrayState {
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 const IPV6 = /^[0-9a-f:.]+$/i;
 
+/** Whether a client is named by an address, and not by an account. */
+export function isAddress(client: string): boolean {
+  return IPV4.test(client) || (client.includes(":") && IPV6.test(client));
+}
+
 /** The daemon names what it gates as one line of addresses and users. */
 export function parseClients(clients: string): Gated {
   const gated: Gated = { addresses: [], users: [] };
   for (const client of clients.split(/\s+/).filter(Boolean)) {
-    const address = IPV4.test(client) || (client.includes(":") && IPV6.test(client));
-    (address ? gated.addresses : gated.users).push(client);
+    (isAddress(client) ? gated.addresses : gated.users).push(client);
   }
   return gated;
 }

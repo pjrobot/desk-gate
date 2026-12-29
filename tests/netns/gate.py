@@ -28,6 +28,7 @@ V6 = "2001:db8::10"
 GATED_UID = 2000
 OTHER_UID = 2001
 POLL, TTL, DRAIN = 1, 3, 4
+LATER = "192.0.2.77"  # gated only once the daemon runs
 
 NFT = shutil.which("nft", path="/usr/sbin:/usr/bin:/sbin") or "nft"
 failures = []
@@ -223,7 +224,7 @@ class Gate:
         self.run = os.path.join(work, "run")
         self.meminfo = os.path.join(work, "meminfo")
         self.log_path = os.path.join(work, "daemon.log")
-        config = os.path.join(work, "desk-gate.toml")
+        self.config = config = os.path.join(work, "desk-gate.toml")
         os.mkdir(self.run)
         os.chmod(self.run, 0o755)
         with open(config, "w") as f:
@@ -410,6 +411,40 @@ def main():
     listed = subprocess.run([NFT, "list", "table", "inet", "desk_gate"], capture_output=True, text=True)
     check("the daemon reloads the table", listed.returncode == 0 and "reloading it blocked" in gate.log(), gate.log())
     check("and opens it again", "tcp timeout" in listed.stdout and isinstance(connect(V4, "127.0.0.1"), socket.socket), listed.stdout)
+
+    print("# another client is gated while the daemon runs")
+    sh("ip", "addr", "add", f"{LATER}/32", "dev", "lo")
+    gate.memory(False)
+    check("blocked again", gate.wait_state("blocked "), gate.state())
+    time.sleep(DRAIN + POLL + 0.5)  # past the drain, so only the new client has time left
+    later = connect(LATER, "127.0.0.1")
+    check("an address nobody gated connects", isinstance(later, socket.socket), str(later))
+    add = {"cmd": "add", "list": "sources", "value": LATER}
+    with open(gate.config) as file:
+        written = file.read()
+    answer = ask_as(OTHER_UID, gate.run, add)
+    check("a user who is not at the desk may not add a client", answer["ok"] is False, str(answer))
+    answer = ask_as(GATED_UID, gate.run, add)
+    check("nor may a gated user", answer["ok"] is False and "gated user" in answer["error"], str(answer))
+    check("and it still connects", isinstance(connect(LATER, "127.0.0.1"), socket.socket))
+    answer = ask_as(0, gate.run, add)
+    added_at = time.monotonic()
+    check("root may", answer["ok"] is True, str(answer))
+    check("the new client is refused at once", refused(connect(LATER, "127.0.0.1")))
+    check("the others still are", refused(connect(V4, "127.0.0.1")) and refused(connect(V6, "::1")))
+    check("its established connection gets the drain time", alive(later, server.end_of(later)))
+    time.sleep(max(0, added_at + DRAIN + POLL + 1.5 - time.monotonic()))
+    check("and is then destroyed", dead_without_a_word(later))
+    check("`load` knows the new client too", gate.cli("load").returncode == 0 and refused(connect(LATER, "127.0.0.1")))
+    answer = ask_as(OTHER_UID, gate.run, dict(add, cmd="remove"))
+    check("a user who is not at the desk may not remove it either", answer["ok"] is False, str(answer))
+    answer = ask_as(0, gate.run, dict(add, cmd="remove"))
+    check("root removes it, and it connects", answer["ok"] is True and isinstance(connect(LATER, "127.0.0.1"), socket.socket), str(answer))
+    with open(gate.config) as file:
+        check("the config file is as it was", file.read() == written, "")
+    gate.memory(True)
+    check("allowed again", gate.wait_state("allowed "), gate.state())
+    check("the gate opens for the clients that are left", isinstance(connect(V4, "127.0.0.1"), socket.socket))
 
     print("# stopping")
     t4 = connect(V4, "127.0.0.1")

@@ -109,9 +109,9 @@ main() {
 
 desk-gate is installed. If this is the first time:
 
-  1. Say who to gate, in /etc/desk-gate/desk-gate.toml
-  2. sudo systemctl enable --now desk-gate
-  3. systemctl --user enable --now desk-gate-agent
+  1. sudo systemctl enable --now desk-gate
+  2. systemctl --user enable --now desk-gate-agent
+  3. Say who to gate, by address: desk-gate config add sources 192.0.2.20
 NEXT
     [ -z "$app" ] || echo "  4. Open desk-gate from your applications menu"
 }

@@ -57,3 +57,6 @@ msi:
       description: See whether automated clients may use this desktop's GPU, and let them in or keep them out
   upgrade:
     downgrade_error_message: A newer version of desk-gate is already installed.
+    # A release candidate and its release have the same numbers, so to Windows
+    # Installer they are one version, which it would refuse to install twice.
+    allow_same_version: true

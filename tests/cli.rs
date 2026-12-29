@@ -23,8 +23,10 @@ use desk_gate::decide::Limits;
 #[cfg(target_os = "linux")]
 use desk_gate::platform::linux::own_uid;
 use desk_gate::platform::{Enforcer, GpuFaultProbe, MemoryProbe, Result, SessionProbe};
+use desk_gate::ruleset::Gate;
 use desk_gate::server;
 use desk_gate::session::DeskSession;
+use desk_gate::settings::Store;
 
 struct Fake;
 
@@ -33,6 +35,9 @@ struct Gpu(bool);
 
 impl Enforcer for Fake {
     fn load_blocked(&mut self) -> Result<()> {
+        Ok(())
+    }
+    fn regate(&mut self, _: Gate) -> Result<()> {
         Ok(())
     }
     fn hold_open(&mut self) -> Result<()> {
@@ -121,6 +126,8 @@ impl Desk {
         let mut desk = Self::without_a_daemon();
         let run = desk.run.clone();
         let stop = Arc::clone(&desk.stop);
+        let toml = run.join("desk-gate.toml");
+        std::fs::write(&toml, "sources = [\"192.0.2.10\"]\ndrain_seconds = 120\n").unwrap();
         let listener = server::bind(&run).unwrap();
         let (ready, is_ready) = mpsc::channel();
         desk.daemon = Some(std::thread::spawn(move || {
@@ -160,6 +167,14 @@ impl Desk {
                 control,
                 Box::new(SystemZone::new()),
                 Box::new(|_| ()),
+            )
+            .with_store(
+                Store::load(
+                    toml,
+                    Box::new(|users| (vec![947; users.len()], Vec::new())),
+                    true,
+                )
+                .unwrap(),
             );
             while !stop.load(Ordering::Relaxed) {
                 daemon.tick(now()).unwrap();
@@ -668,4 +683,69 @@ fn an_agent_whose_program_was_replaced_ends_when_the_daemon_is_another_version()
     let said = stdout(&output);
     assert!(said.contains("the daemon is now 9.9.9"), "{said}");
     assert!(said.contains(env!("CARGO_PKG_VERSION")), "{said}");
+}
+
+#[test]
+fn config_shows_the_settings() {
+    let desk = Desk::with_a_daemon();
+    let all = desk.gate(&["config"]);
+    assert!(all.status.success(), "{}", stderr(&all));
+    let all = stdout(&all);
+    for line in [
+        "sources                     192.0.2.10",
+        "users                       (none)",
+        "ports                       11434",
+        "idle_minutes                10 (default)",
+        "drain_seconds               120 (default)",
+    ] {
+        assert!(all.contains(line), "{line:?} is not in:\n{all}");
+    }
+    assert!(all.contains("desk-gate.toml"));
+    assert_eq!(stdout(&desk.gate(&["config", "get", "ports"])), "11434");
+    let json = desk.gate(&["config", "--json"]);
+    let json: serde_json::Value = serde_json::from_str(&stdout(&json)).unwrap();
+    assert_eq!(json["sources"][0], "192.0.2.10");
+    assert_eq!(json["idle_minutes"]["default"], 10);
+}
+
+#[test]
+fn config_changes_the_file_at_once_for_the_user_at_the_desk() {
+    let desk = Desk::with_a_daemon();
+    let ok = |args: &[&str]| {
+        let output = desk.gate(args);
+        assert!(output.status.success(), "{args:?}: {}", stderr(&output));
+        stdout(&output)
+    };
+    ok(&["config", "add", "sources", "192.0.2.20"]);
+    assert!(ok(&["status"]).contains("192.0.2.10 192.0.2.20"));
+    ok(&["config", "remove", "sources", "192.0.2.10"]);
+    ok(&["config", "set", "idle_minutes", "20"]);
+    assert_eq!(ok(&["config", "get", "idle_minutes"]), "20");
+    assert_eq!(
+        desk.file("desk-gate.toml").unwrap().trim_end(),
+        "sources = [\"192.0.2.20\"]\ndrain_seconds = 120\nidle_minutes = 20"
+    );
+    let bad = desk.gate(&["config", "add", "sources", "somewhere"]);
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(stderr(&bad).contains("not an IPv4 or IPv6 address"));
+}
+
+#[test]
+fn a_config_command_that_is_not_understood_exits_2() {
+    let desk = Desk::without_a_daemon();
+    for args in [
+        &["config", "show"][..],
+        &["config", "add", "sources"],
+        &["config", "add", "idle_minutes", "3"],
+        &["config", "set", "idle_minutes"],
+        &["config", "set", "idle_minutes", "soon"],
+        &["config", "set", "poll_seconds", "3"],
+        &["config", "get", "colour"],
+        &["config", "add", "ports", "1", "2"],
+        &["config", "--force"],
+    ] {
+        let output = desk.gate(args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(stderr(&output).contains("Usage: desk-gate config"));
+    }
 }

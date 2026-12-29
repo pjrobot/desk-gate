@@ -60,24 +60,24 @@ and other distributions.
 On **Windows 11** there is [an installer](docs/windows.md). It is a preview: not signed, and so
 far run only in CI and a virtual machine. macOS is planned.
 
-**2. Say who to gate**, in `/etc/desk-gate/desk-gate.toml`:
-
-```toml
-sources = ["192.0.2.20"]   # the machine your CI runner or batch jobs run on
-users = ["ci-runner"]      # a runner on this machine, if you have one
-ports = [11434]            # Ollama's port; add any others
-```
-
-**3. Start it**:
+**2. Start it**:
 
 ```sh
 sudo systemctl enable --now desk-gate           # the daemon
 systemctl --user enable --now desk-gate-agent   # as yourself: notices when you're idle
+```
+
+**3. Say who to gate.** Each takes effect at once:
+
+```sh
+desk-gate config add sources 192.0.2.20   # the machine your CI runner or batch jobs run on
+desk-gate config add users ci-runner      # a runner on this machine, if you have one
+desk-gate config add ports 8188           # another service, besides Ollama's 11434
 desk-gate status
 ```
 
 Now lock the screen, and a request from the gated machine gets in. Open **desk-gate** from your
-applications menu to watch it and to overrule it. After you change the config, run `sudo systemctl restart desk-gate`.
+applications menu to watch it and to overrule it.
 
 Run `install.sh` again to upgrade.
 

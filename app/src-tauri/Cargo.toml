@@ -1,6 +1,6 @@
 [package]
 name = "desk-gate-tray"
-version = "0.2.0-rc.8"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.99"
 description = "The desk-gate tray app: shows the gate's state and lets the person at the desk override it"

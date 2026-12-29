@@ -9,6 +9,7 @@ _desk-gate() {
         'allow:let the clients in now, even while the desk is in use'
         'block:keep the clients out, even when idle or locked'
         'auto:drop the override'
+        'config:show or change who is gated, on which ports, and when'
         'daemon:decide and enforce; what desk-gate.service runs'
         'agent:report idle to the daemon; what desk-gate-agent.service runs'
         'load:(re)load the firewall table, with the clients blocked'
@@ -30,6 +31,20 @@ _desk-gate() {
             ;;
         allow | block)
             _values 'duration' 30min 1hour 2hours 4hours 8hours
+            ;;
+        config)
+            local -a lists numbers
+            lists=(sources users ports)
+            numbers=(idle_minutes drain_seconds min_mem_available_mib gpu_reset_cooldown_minutes)
+            if (( CURRENT == 3 )); then
+                compadd -- get add remove set --json --help
+            elif (( CURRENT == 4 )); then
+                case "${words[3]}" in
+                    add | remove) compadd -- $lists ;;
+                    set) compadd -- $numbers ;;
+                    get) compadd -- $lists $numbers ;;
+                esac
+            fi
             ;;
         completions)
             _values 'shell' bash zsh fish

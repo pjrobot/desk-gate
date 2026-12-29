@@ -4,11 +4,11 @@ import { Gated, gatedCount } from "@/components/Gated.tsx";
 import { History } from "@/components/History.tsx";
 import { ActionError, SafetyNotice } from "@/components/Notices.tsx";
 import { Page, PageLink } from "@/components/Page.tsx";
-import { Settings } from "@/components/Settings.tsx";
+import { Ports, Settings } from "@/components/Settings.tsx";
 import { StatusCard } from "@/components/StatusCard.tsx";
 import { backend, type Unlisten } from "@/lib/backend.ts";
 import { describe, describeChange } from "@/lib/describe.ts";
-import type { Action, AppState } from "@/lib/protocol.ts";
+import type { Action, AppState, DaemonSettings, SettingsChange } from "@/lib/protocol.ts";
 
 /** How often the wording of times is brought up to date. It changes by the minute. */
 const TICK_MS = 5000;
@@ -17,6 +17,7 @@ const TITLE = {
   gated: "Who is gated",
   history: "Recent changes",
   settings: "Settings",
+  ports: "Gated ports",
 } as const;
 
 const NOTHING: AppState = { gate: null, history: [], checkedAt: 0 };
@@ -28,6 +29,8 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState("");
   const [startsAtLogin, setStartsAtLogin] = useState<boolean | null>(null);
+  const [settings, setSettings] = useState<DaemonSettings | null>(null);
+  const [changing, setChanging] = useState(false);
 
   const [page, setPage] = useState<keyof typeof TITLE | null>(null);
   const cameFrom = useRef<HTMLElement>(null);
@@ -81,6 +84,19 @@ export function App() {
     [take],
   );
 
+  const changeSettings = useCallback(async (change: SettingsChange) => {
+    setChanging(true);
+    try {
+      const answer = await backend.changeSettings(change);
+      if (answer.settings) setSettings(answer.settings);
+      return answer.error;
+    } catch (failure) {
+      return String(failure);
+    } finally {
+      setChanging(false);
+    }
+  }, []);
+
   const changeStartsAtLogin = useCallback(async (on: boolean) => {
     try {
       await backend.setStartsAtLogin(on);
@@ -101,13 +117,31 @@ export function App() {
   );
 
   // A page about clients nobody can name any more gives way to the reason why.
-  const open = page === "gated" && !view.gated ? null : page;
+  const open = (page === "gated" && !view.gated) || (page === "ports" && !settings) ? null : page;
+
+  // Asked for at the start (they say how many are gated) and with each page that shows them, and
+  // again when the status names other clients: the command line can change them too.
+  const clients = state.gate?.kind === "status" ? state.gate.status.clients : null;
+  const wanted = open !== "history";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `clients` is why it asks again.
+  useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    backend.settings().then(
+      (answer) => live && setSettings(answer.settings),
+      () => live && setSettings(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [wanted, open, clients]);
   const show = (next: keyof typeof TITLE, row: HTMLElement) => {
     cameFrom.current = row;
     setPage(next);
   };
   const close = useCallback(() => {
-    setPage(null);
+    // The ports are a page of the settings.
+    setPage((from) => (from === "ports" ? "settings" : null));
     // Back to the row that led to the page, once it is on screen again.
     requestAnimationFrame(() => cameFrom.current?.focus());
   }, []);
@@ -123,7 +157,7 @@ export function App() {
         <nav aria-label="More" className="flex flex-col gap-2.5 px-0.5 pb-0.5">
           {view.gated && (
             <PageLink
-              title={`Who is gated (${gatedCount(view.gated)})`}
+              title={`Who is gated (${gatedCount(view.gated, settings)})`}
               onOpen={(row) => show("gated", row)}
             />
           )}
@@ -135,10 +169,16 @@ export function App() {
         </nav>
       </div>
       {open && (
-        <Page title={TITLE[open]} view={view} onBack={close}>
+        <Page key={open} title={TITLE[open]} view={view} onBack={close}>
           {error && <ActionError message={error} onDismiss={() => setError(null)} />}
           {open === "gated" && view.gated && (
-            <Gated gated={view.gated} allowed={view.tone === "allowed"} />
+            <Gated
+              gated={view.gated}
+              allowed={view.tone === "allowed"}
+              settings={settings}
+              busy={changing}
+              onChange={changeSettings}
+            />
           )}
           {open === "history" && <History changes={changes} />}
           {open === "settings" && (
@@ -147,7 +187,14 @@ export function App() {
               onStartsAtLogin={changeStartsAtLogin}
               version={version}
               statusLine={view.statusLine}
+              settings={settings}
+              busy={changing}
+              onChange={changeSettings}
+              onPorts={() => setPage("ports")}
             />
+          )}
+          {open === "ports" && settings && (
+            <Ports settings={settings} busy={changing} onChange={changeSettings} />
           )}
         </Page>
       )}

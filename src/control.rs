@@ -7,16 +7,18 @@
 //!
 //! - anyone may ask for the status;
 //! - an idle report counts only from the user whose session is at the desk;
-//! - an override is taken only from that user or root;
-//! - a gated user may do neither, even if it is one of those.
+//! - an override is taken only from that user or root, and so is a change to
+//!   the settings;
+//! - a gated user may do none of these, even if it is one of those.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::decide::{Mode, Override};
-use crate::protocol::{Request, Response, Status};
+use crate::protocol::{Request, Response, Settings, Status};
+use crate::settings::Change;
 
 /// An idle report counts for this long after it was last repeated. The agent
 /// repeats it every [`IDLE_REPEAT`], from the same loop that watches for
@@ -28,9 +30,16 @@ pub const IDLE_REPEAT: Duration = Duration::from_secs(15);
 /// before answering with the verdict as it stands.
 const ACT_WAIT: Duration = Duration::from_secs(3);
 
+/// How long a change to the settings waits to be made. Loading the firewall
+/// table takes longer than renewing it.
+const CHANGE_WAIT: Duration = Duration::from_secs(6);
+
 /// The refusals, as the daemon words them. The CLI adds what to do next.
 pub const NOT_THE_DESK: &str = "only the user at the desk, or root, may override the gate";
 pub const GATED: &str = "a gated user may not override the gate";
+pub const NOT_THE_DESK_SETTINGS: &str =
+    "only the user at the desk, or root, may change the settings";
+pub const GATED_SETTINGS: &str = "a gated user may not change the settings";
 pub const NO_STATE: &str = "no state yet";
 
 /// Who sent a request.
@@ -59,6 +68,37 @@ struct Inner {
     /// the count it left.
     asked: u64,
     served: u64,
+    /// The settings in force, as `settings` answers.
+    settings: Option<Settings>,
+    /// How long without input counts as idle, and who is gated: both change
+    /// with the settings.
+    idle_seconds: u64,
+    gated_uids: Vec<u32>,
+    /// What each agent's connection was told counts as idle.
+    told: HashMap<u64, u64>,
+    /// Changes the decision loop has not taken up yet.
+    changes: VecDeque<Asked>,
+    /// What came of each, for the thread that is waiting to answer.
+    outcomes: HashMap<u64, Option<Result<(), String>>>,
+}
+
+/// A change to the settings that someone who may has asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    id: u64,
+    pub change: Change,
+    /// Who asked, for the log.
+    pub uid: u32,
+}
+
+impl Inner {
+    fn may_override(&self, peer: u32) -> bool {
+        !self.gated_uids.contains(&peer) && (peer == 0 || Some(peer) == self.desk_uid)
+    }
+
+    fn may_report_idle(&self, peer: u32) -> bool {
+        !self.gated_uids.contains(&peer) && Some(peer) == self.desk_uid
+    }
 }
 
 pub struct Control {
@@ -67,8 +107,6 @@ pub struct Control {
     /// Where the override is kept (`<run>/override`), so it survives a
     /// restart of the daemon but not a reboot.
     run: PathBuf,
-    idle_seconds: u64,
-    gated_uids: Vec<u32>,
 }
 
 /// What a tick takes from the shared state.
@@ -88,12 +126,12 @@ impl Control {
         Self {
             inner: Mutex::new(Inner {
                 override_,
+                idle_seconds,
+                gated_uids,
                 ..Inner::default()
             }),
             ticked: Condvar::new(),
             run,
-            idle_seconds,
-            gated_uids,
         }
     }
 
@@ -105,49 +143,58 @@ impl Control {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn may_override(&self, peer: u32, desk_uid: Option<u32>) -> bool {
-        !self.gated_uids.contains(&peer) && (peer == 0 || Some(peer) == desk_uid)
-    }
-
-    fn may_report_idle(&self, peer: u32, desk_uid: Option<u32>) -> bool {
-        !self.gated_uids.contains(&peer) && Some(peer) == desk_uid
-    }
-
     /// Answers `request` from `peer`. `wake` asks the decision loop to run
     /// now; `now` is epoch seconds.
     pub fn handle(&self, request: &Request, peer: Peer, now: u64, wake: &dyn Fn()) -> Response {
         match request {
             Request::Status => self.status_response(),
-            Request::Hello => Response {
-                idle_seconds: Some(self.idle_seconds),
-                version: Some(crate::VERSION.to_string()),
-                ..Response::ok()
-            },
+            Request::Hello => {
+                let mut inner = self.lock();
+                let idle_seconds = inner.idle_seconds;
+                inner.told.insert(peer.connection, idle_seconds);
+                Response {
+                    idle_seconds: Some(idle_seconds),
+                    version: Some(crate::VERSION.to_string()),
+                    ..Response::ok()
+                }
+            }
             Request::Idle { idle } => {
-                let changed = {
+                let (changed, idle_seconds) = {
                     let mut inner = self.lock();
-                    if !self.may_report_idle(peer.uid, inner.desk_uid) {
+                    if !inner.may_report_idle(peer.uid) {
                         // Whatever this user said before no longer stands.
                         inner.idle.remove(&peer.uid);
                         return Response::error(
                             "idle reports are taken only from the user at the desk",
                         );
                     }
+                    // An agent that still watches for another length of
+                    // time says nothing about this one: in use, until it
+                    // has started over.
+                    let idle_seconds = inner.idle_seconds;
+                    let idle = *idle
+                        && inner
+                            .told
+                            .get(&peer.connection)
+                            .is_none_or(|told| *told == idle_seconds);
                     let before = inner.idle.get(&peer.uid).map(|r| r.idle);
                     inner.idle.insert(
                         peer.uid,
                         IdleReport {
-                            idle: *idle,
+                            idle,
                             at: Instant::now(),
                             connection: peer.connection,
                         },
                     );
-                    before.unwrap_or(false) != *idle
+                    (before.unwrap_or(false) != idle, idle_seconds)
                 };
                 if changed {
                     wake();
                 }
-                Response::ok()
+                Response {
+                    idle_seconds: Some(idle_seconds),
+                    ..Response::ok()
+                }
             }
             Request::Override { mode, seconds } => {
                 let expiry = match seconds {
@@ -164,14 +211,102 @@ impl Control {
                 )
             }
             Request::Auto => self.steer(peer, None, wake),
+            Request::Settings => self.settings_response(),
+            Request::Add { .. } | Request::Remove { .. } | Request::Set { .. } => {
+                match Change::of(request) {
+                    Some(change) => self.change(peer, change, wake),
+                    None => Response::error("not a change"),
+                }
+            }
         }
+    }
+
+    fn settings_response(&self) -> Response {
+        match self.lock().settings.clone() {
+            Some(settings) => Response {
+                settings: Some(settings),
+                ..Response::ok()
+            },
+            None => Response::error(NO_STATE),
+        }
+    }
+
+    /// Hands a change to the decision loop, which alone touches the
+    /// firewall, and answers with what came of it.
+    fn change(&self, peer: Peer, change: Change, wake: &dyn Fn()) -> Response {
+        let id = {
+            let mut inner = self.lock();
+            if inner.gated_uids.contains(&peer.uid) {
+                return Response::error(GATED_SETTINGS);
+            }
+            if !inner.may_override(peer.uid) {
+                return Response::error(NOT_THE_DESK_SETTINGS);
+            }
+            inner.asked += 1;
+            let id = inner.asked;
+            inner.outcomes.insert(id, None);
+            inner.changes.push_back(Asked {
+                id,
+                change,
+                uid: peer.uid,
+            });
+            id
+        };
+        wake();
+        let inner = self.lock();
+        let (mut inner, _) = self
+            .ticked
+            .wait_timeout_while(inner, CHANGE_WAIT, |inner| {
+                matches!(inner.outcomes.get(&id), Some(None))
+            })
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let outcome = inner.outcomes.remove(&id).flatten();
+        let queued = inner.changes.len();
+        inner.changes.retain(|asked| asked.id != id);
+        let withdrawn = inner.changes.len() != queued;
+        drop(inner);
+        match outcome {
+            Some(Ok(())) => self.settings_response(),
+            Some(Err(why)) => Response::error(why),
+            None if withdrawn => {
+                Response::error("the daemon is busy, and nothing was changed: try again")
+            }
+            None => Response::error(
+                "the daemon is still making the change: look at the settings in a moment",
+            ),
+        }
+    }
+
+    /// The next change to make, for the decision loop.
+    pub fn next_change(&self) -> Option<Asked> {
+        self.lock().changes.pop_front()
+    }
+
+    /// The settings now in force.
+    pub fn set_settings(&self, settings: Settings, idle_seconds: u64, gated_uids: Vec<u32>) {
+        let mut inner = self.lock();
+        if inner.idle_seconds != idle_seconds {
+            // Reports made for another length of time.
+            inner.idle.clear();
+            inner.idle_seconds = idle_seconds;
+        }
+        inner.gated_uids = gated_uids;
+        inner.settings = Some(settings);
+    }
+
+    /// Answers whoever asked for the change, if they are still waiting.
+    pub fn answer_change(&self, asked: &Asked, outcome: Result<(), String>) {
+        if let Some(waiting) = self.lock().outcomes.get_mut(&asked.id) {
+            *waiting = Some(outcome);
+        }
+        self.ticked.notify_all();
     }
 
     fn steer(&self, peer: Peer, override_: Option<Override>, wake: &dyn Fn()) -> Response {
         let seq = {
             let mut inner = self.lock();
-            if !self.may_override(peer.uid, inner.desk_uid) {
-                return Response::error(if self.gated_uids.contains(&peer.uid) {
+            if !inner.may_override(peer.uid) {
+                return Response::error(if inner.gated_uids.contains(&peer.uid) {
                     GATED
                 } else {
                     NOT_THE_DESK
@@ -226,6 +361,7 @@ impl Control {
     /// Returns whether anything was dropped.
     pub fn disconnected(&self, connection: u64) -> bool {
         let mut inner = self.lock();
+        inner.told.remove(&connection);
         let before = inner.idle.len();
         inner
             .idle
@@ -771,5 +907,97 @@ pub(crate) mod tests {
         assert_eq!(parse_override("open 0"), None);
         assert_eq!(parse_override("allow soon"), None);
         assert_eq!(parse_override(""), None);
+    }
+
+    /// Asks for a change, with a decision loop that makes it at once.
+    fn change(control: &Control, peer: Peer, request: &Request) -> (Response, bool) {
+        let made = std::cell::Cell::new(false);
+        let response = control.handle(request, peer, NOW, &|| {
+            while let Some(asked) = control.next_change() {
+                assert_eq!(asked.uid, peer.uid);
+                made.set(true);
+                control.answer_change(&asked, Ok(()));
+            }
+        });
+        (response, made.get())
+    }
+
+    fn settings() -> Settings {
+        crate::settings::tests::store(&RunDir::new(), "").view()
+    }
+
+    fn changes() -> [Request; 3] {
+        use crate::protocol::{List, Number};
+        let value = "192.0.2.20".to_string();
+        [
+            Request::Add {
+                list: List::Sources,
+                value: value.clone(),
+            },
+            Request::Remove {
+                list: List::Sources,
+                value,
+            },
+            Request::Set {
+                setting: Number::IdleMinutes,
+                value: Some(5),
+            },
+        ]
+    }
+
+    #[test]
+    fn the_desk_and_root_may_change_the_settings_and_nobody_else() {
+        let dir = RunDir::new();
+        let control = control(&dir);
+        control.set_settings(settings(), 600, vec![GATED]);
+        let refused = |peer: Peer, request: &Request, why: &str| {
+            let (response, made) = change(&control, peer, request);
+            assert_eq!(response.error.as_deref(), Some(why), "{request:?}");
+            assert!(!made);
+        };
+        let allowed = |peer: Peer, request: &Request| {
+            let (response, made) = change(&control, peer, request);
+            assert!(response.ok && made, "{request:?}: {response:?}");
+            assert!(response.settings.is_some());
+        };
+        for request in &changes() {
+            allowed(peer(DESK), request);
+            allowed(peer(0), request);
+            refused(peer(4242), request, NOT_THE_DESK_SETTINGS);
+            refused(peer(GATED), request, GATED_SETTINGS);
+        }
+    }
+
+    #[test]
+    fn anyone_may_read_the_settings() {
+        let dir = RunDir::new();
+        let control = control(&dir);
+        assert!(!ask(&control, 4242, Request::Settings).ok);
+        control.set_settings(settings(), 600, vec![GATED]);
+        for uid in [DESK, GATED, 0, 4242] {
+            assert!(ask(&control, uid, Request::Settings).settings.is_some());
+        }
+    }
+
+    // The agent watches for the length of time it was told; until it has
+    // asked again, its "idle" is about the old one.
+    #[test]
+    fn an_idle_report_for_another_length_of_time_does_not_count() {
+        let dir = RunDir::new();
+        let control = control(&dir);
+        let idle = Request::Idle { idle: true };
+        assert_eq!(ask(&control, DESK, Request::Hello).idle_seconds, Some(600));
+        ask(&control, DESK, idle.clone());
+        assert!(control.begin_tick(Some(DESK)).idle);
+
+        control.set_settings(settings(), 1800, vec![]);
+        assert!(!control.begin_tick(Some(DESK)).idle);
+        let answer = ask(&control, DESK, idle.clone());
+        assert_eq!(answer.idle_seconds, Some(1800));
+        assert!(!control.begin_tick(Some(DESK)).idle);
+
+        ask(&control, DESK, Request::Hello);
+        ask(&control, DESK, idle);
+        assert!(control.begin_tick(Some(DESK)).idle);
     }
 }

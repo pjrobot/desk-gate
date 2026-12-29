@@ -917,6 +917,17 @@ impl Enforcer for WfpEnforcer {
         install(&self.gate, self.keys)
     }
 
+    fn regate(&mut self, gate: Gate) -> Result<()> {
+        // The watchdog has the old gate's times, so there is a new one; the
+        // old one ends when what it watches is dropped. The standing filters
+        // are left: until the new ones replace them, the old clients stay
+        // blocked.
+        let fresh = Self::new(gate, self.keys)?;
+        self.live().shut();
+        *self = fresh;
+        Ok(())
+    }
+
     fn hold_open(&mut self) -> Result<()> {
         let mut live = self.live();
         let (gate, keys) = (&self.gate, self.keys);

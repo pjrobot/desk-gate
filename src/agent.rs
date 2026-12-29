@@ -19,6 +19,8 @@ pub enum Ended {
     Daemon(std::io::Error),
     /// The idle source failed, most likely because the session is ending.
     Source(BackendError),
+    /// The setting for what counts as idle has changed. Start over with it.
+    Threshold,
 }
 
 /// The daemon's answer to an agent introducing itself.
@@ -121,8 +123,12 @@ fn installed_path_exists(exe: &std::path::Path) -> bool {
 /// Reports `source`'s state to the daemon, through `ask`, until one of them
 /// fails. `say` gets a line whenever the daemon's answer changes (a refusal
 /// while someone else has the desk, say), not on every repeat.
+///
+/// It also returns when the daemon no longer counts `threshold`, which is
+/// what `source` watches for, as idle.
 pub fn report(
     source: &mut dyn IdleSource,
+    threshold: Duration,
     ask: &mut dyn FnMut(&Request) -> std::io::Result<Response>,
     say: &mut dyn FnMut(&str),
 ) -> Ended {
@@ -133,6 +139,12 @@ pub fn report(
             Ok(response) => response,
             Err(e) => return Ended::Daemon(e),
         };
+        if response
+            .idle_seconds
+            .is_some_and(|seconds| Duration::from_secs(seconds) != threshold)
+        {
+            return Ended::Threshold;
+        }
         let answer = if response.ok { None } else { response.error };
         if last_answer.as_ref() != Some(&answer) {
             match &answer {
@@ -171,10 +183,29 @@ mod tests {
     }
 
     #[test]
+    fn it_starts_over_when_another_length_of_time_counts_as_idle() {
+        let mut answers = vec![600, 600, 1800];
+        let ended = report(
+            &mut Script(vec![false, true, true, true]),
+            Duration::from_secs(600),
+            &mut |_| {
+                Ok(Response {
+                    idle_seconds: Some(answers.remove(0)),
+                    ..Response::ok()
+                })
+            },
+            &mut |_| (),
+        );
+        assert!(matches!(ended, Ended::Threshold));
+        assert!(answers.is_empty());
+    }
+
+    #[test]
     fn it_starts_as_in_use_then_reports_and_repeats_each_state() {
         let mut sent = Vec::new();
         let ended = report(
             &mut Script(vec![false, true, true, false]),
+            Duration::from_secs(600),
             &mut |request| {
                 sent.push(request.clone());
                 Ok(Response::ok())
@@ -203,6 +234,7 @@ mod tests {
         let mut said = Vec::new();
         report(
             &mut Script(vec![true, true]),
+            Duration::from_secs(600),
             &mut |_| Ok(answers.next().unwrap()),
             &mut |line| said.push(line.to_string()),
         );
@@ -219,6 +251,7 @@ mod tests {
     fn it_ends_when_the_daemon_goes_away() {
         let ended = report(
             &mut Script(vec![true]),
+            Duration::from_secs(600),
             &mut |_| Err(std::io::ErrorKind::BrokenPipe.into()),
             &mut |_| (),
         );
