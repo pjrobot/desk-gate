@@ -66,7 +66,8 @@ said="$(/usr/bin/desk-gate --version)"
 [ "$said" = "desk-gate $VERSION" ] || fail "--version says \"$said\", not $VERSION"
 for unit in /usr/lib/systemd/system/desk-gate.service /usr/lib/systemd/user/desk-gate-agent.service; do
     [ -f "$unit" ] || fail "$unit is missing"
-    if grep "^Exec" "$unit" | grep -q -v "=/usr/bin/desk-gate "; then
+    if grep "^Exec" "$unit" | grep -v -x -F "ExecStartPre=+/usr/bin/install -d -g desk-gate -m 0775 /etc/desk-gate" |
+        grep -q -v "=/usr/bin/desk-gate "; then
         fail "$unit starts something other than /usr/bin/desk-gate"
     fi
 done
