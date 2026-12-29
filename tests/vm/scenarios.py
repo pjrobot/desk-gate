@@ -76,7 +76,8 @@ class Run:
 
     def installs(self):
         """A first install"""
-        self.check("before it, the client gets in", self.vm.gated_in())
+        # A guest that has just started may take a moment to answer.
+        self.check("before it, the client gets in", wait_until(self.vm.gated_in, 30))
         self.guest.install(self.package)
         said = self.vm.run("desk-gate --version")
         self.check(f"the program is {self.version}", said == f"desk-gate {self.version}", said)
