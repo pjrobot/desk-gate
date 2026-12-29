@@ -97,6 +97,7 @@ mod tests {
             file: "/etc/desk-gate/desk-gate.toml".to_string(),
             sources: vec!["192.0.2.10".to_string(), "2001:db8::10".to_string()],
             users: vec!["ci-runner".to_string()],
+            gates_users: true,
             ports: vec!["11434".to_string()],
             idle_minutes: value(10, 10),
             drain_seconds: value(60, 120),

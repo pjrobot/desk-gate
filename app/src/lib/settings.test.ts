@@ -26,7 +26,7 @@ test("the shell's settings are read whole", () => {
     expect(settings[name].default).toBeTypeOf("number");
   }
   // Every setting the daemon sends has a place in the window.
-  const shown = ["file", "sources", "users", "ports", ...NUMBER_NAMES];
+  const shown = ["file", "sources", "users", "gates_users", "ports", ...NUMBER_NAMES];
   expect(Object.keys(settings).sort()).toEqual(shown.sort());
 });
 

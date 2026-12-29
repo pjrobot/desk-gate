@@ -244,6 +244,12 @@ impl Store {
     /// A gated user may ask the daemon for nothing: gating root, or whoever
     /// is sitting here, would leave nobody who can undo it or work the gate.
     fn may_be_gated(&self, user: &str, desk: Option<Option<u32>>) -> Result<(), String> {
+        if !self.gates_users {
+            return Err(
+                "users of this machine can't be gated on Windows yet: only other machines, by address"
+                    .to_string(),
+            );
+        }
         let (numbers, missing) = (self.accounts)(std::slice::from_ref(&user.to_string()));
         if !missing.is_empty() || numbers.is_empty() {
             return Err(format!("{user:?} is not an account here"));
@@ -297,6 +303,7 @@ impl Store {
             file: self.file.display().to_string(),
             sources: entries(&self.config, List::Sources),
             users: entries(&self.config, List::Users),
+            gates_users: self.gates_users,
             ports: entries(&self.config, List::Ports),
             idle_minutes: number(Number::IdleMinutes),
             drain_seconds: number(Number::DrainSeconds),
@@ -547,6 +554,19 @@ pub(crate) mod tests {
             assert_eq!(effective.config.idle_minutes, 20);
         }
         assert_eq!(again.view(), store.view());
+    }
+
+    #[test]
+    fn where_users_cannot_be_gated_none_is_added() {
+        let dir = RunDir::new();
+        std::fs::write(dir.0.join("desk-gate.toml"), "users = [\"ci-runner\"]\n").unwrap();
+        let mut store = Store::load(dir.0.join("desk-gate.toml"), accounts(), false).unwrap();
+        assert!(!store.view().gates_users);
+        let error = add(&mut store, List::Users, "ci-runner").unwrap_err();
+        assert!(error.contains("can't be gated on Windows"), "{error}");
+        add(&mut store, List::Sources, "192.0.2.20").unwrap();
+        remove(&mut store, List::Users, "ci-runner").unwrap();
+        assert_eq!(store.view().users, [""; 0]);
     }
 
     #[test]

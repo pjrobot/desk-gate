@@ -84,6 +84,11 @@ try {
     await page.getByRole("button", { name: "Remove 2001:db8::10" }).click();
     await page.getByText("2001:db8::10").waitFor({ state: "detached" });
     await save("edited-clients");
+    // Where users can't be gated, one in the file is not said to be blocked.
+    await open("scene=in_use&windows");
+    await page.getByRole("button", { name: "Who is gated (2)" }).click();
+    await page.getByText("Not gated").waitFor();
+    await save("windows-clients");
     await open("scene=nothing_gated&refuse");
     await page.getByRole("button", { name: "Who is gated" }).click();
     await page.getByRole("textbox", { name: "Gate another client" }).fill("root");

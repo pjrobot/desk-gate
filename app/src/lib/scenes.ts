@@ -99,6 +99,7 @@ export const SETTINGS: DaemonSettings = {
   file: "/etc/desk-gate/desk-gate.toml",
   sources: ["192.0.2.10", "2001:db8::10"],
   users: ["ci-runner"],
+  gates_users: true,
   ports: ["11434"],
   idle_minutes: { value: 10, default: 10 },
   drain_seconds: { value: 60, default: 120 },

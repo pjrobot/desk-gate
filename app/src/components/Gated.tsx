@@ -36,8 +36,9 @@ function Verdict({ allowed }: { allowed: boolean }) {
 }
 
 /** How many there are, for the row that leads here. */
-export function gatedCount(gated: GatedClients): string {
-  const count = gated.addresses.length + gated.users.length;
+export function gatedCount(gated: GatedClients, settings: DaemonSettings | null): string {
+  const users = settings?.gates_users === false ? 0 : gated.users.length;
+  const count = gated.addresses.length + users;
   return count === 0 ? "nobody" : String(count);
 }
 
@@ -60,13 +61,23 @@ export function Gated({
     return (
       <EditableList
         label="Gate another client"
-        hint="A machine's address, or the name of a user on this one."
+        hint={
+          settings.gates_users
+            ? "A machine's address, or the name of a user on this one."
+            : "A machine's address. Users of this one can't be gated on Windows yet."
+        }
         empty="Nobody yet, so the gate affects no one."
         entries={clientsIn(settings)}
         busy={busy}
         read={typedClient}
         before={(entry) => <Kind kind={entry.list === "users" ? "user" : "address"} />}
-        after={() => <Verdict allowed={allowed} />}
+        after={(entry) =>
+          entry.list === "users" && !settings.gates_users ? (
+            <span className="shrink-0 text-muted">Not gated</span>
+          ) : (
+            <Verdict allowed={allowed} />
+          )
+        }
         onChange={onChange}
       />
     );

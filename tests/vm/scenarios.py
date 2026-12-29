@@ -158,6 +158,10 @@ class Run:
         self.check("unlocked: refused", wait_until(lambda: not self.vm.ungated_in(), AT_ONCE))
         denied = self.guest.gated_user_command("desk-gate config add ports 9")
         self.check("a gated account may change nothing", denied.returncode != 0, denied.stdout + denied.stderr)
+        if not self.guest.gates_accounts:
+            refused = self.vm.try_run("desk-gate config add users gated")
+            self.check("a user can't be added where none is gated",
+                       refused.returncode != 0 and "can't be gated" in refused.stderr, refused.stdout + refused.stderr)
         self.vm.run("desk-gate config set idle_minutes 5")
         self.check("the change is in the config file, under what was there",
                    self.guest.config() != CONFIG and "idle_minutes = 5" in self.guest.config(), self.guest.config())
