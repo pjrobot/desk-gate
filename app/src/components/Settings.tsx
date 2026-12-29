@@ -2,7 +2,6 @@ import { useId } from "react";
 import type { DaemonSettings } from "@/lib/protocol.ts";
 import { listed, NUMBER_NAMES, typedPort } from "@/lib/settings.ts";
 import { EditableList, type OnChange } from "./EditableList.tsx";
-import { LockNote } from "./Lock.tsx";
 import { NumberSetting } from "./NumberSetting.tsx";
 
 /** The ports the gate shuts, which are the same for every client. */
@@ -21,7 +20,6 @@ export function Ports({
       hint="The TCP port of a service here, such as 11434 for Ollama."
       empty="None, so the gate shuts nothing."
       entries={listed(settings, "ports")}
-      file={settings.file}
       busy={busy}
       read={typedPort}
       onChange={onChange}
@@ -88,7 +86,7 @@ export function Settings({
           >
             <span className="shrink-0">Gated ports</span>
             <span className="min-w-0 flex-1 truncate text-right text-muted">
-              {settings.ports.map((entry) => entry.value).join(", ") || "none"}
+              {settings.ports.join(", ") || "none"}
             </span>
             <svg
               viewBox="0 0 5 8"
@@ -105,16 +103,13 @@ export function Settings({
               key={name}
               name={name}
               setting={settings[name]}
-              file={settings.file}
               busy={busy}
               onChange={onChange}
             />
           ))}
         </div>
       )}
-      {settings && NUMBER_NAMES.some((name) => settings[name].from === "file") && (
-        <LockNote file={settings.file} />
-      )}
+      {settings && <p className="break-words">These are kept in {settings.file}.</p>}
       {statusLine && <p className="break-words font-mono">{statusLine}</p>}
       <p>
         desk-gate tray {version}. Closing this window leaves it in the tray; Quit is in the tray's

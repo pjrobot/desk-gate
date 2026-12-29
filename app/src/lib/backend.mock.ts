@@ -66,18 +66,12 @@ async function changeSettings(change: SettingsChange): Promise<SettingsAnswer> {
   }
   if (change.change === "set") {
     const { setting, value } = change;
-    settings = {
-      ...settings,
-      [setting]:
-        value === null ? { ...SETTINGS[setting], from: "default" } : { value, from: "daemon" },
-    };
+    const held = settings[setting];
+    settings = { ...settings, [setting]: { ...held, value: value ?? held.default } };
   } else {
     const { list, value } = change;
-    const others = settings[list].filter((entry) => entry.value !== value);
-    settings = {
-      ...settings,
-      [list]: change.change === "add" ? [...others, { value, managed: false }] : others,
-    };
+    const others = settings[list].filter((entry) => entry !== value);
+    settings = { ...settings, [list]: change.change === "add" ? [...others, value] : others };
   }
   return { error: null, settings };
 }

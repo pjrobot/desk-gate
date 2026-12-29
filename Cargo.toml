@@ -22,6 +22,7 @@ jiff = "1.1.1"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 toml = "1.2.3"
+toml_edit = { version = "0.25.22", default-features = false, features = ["parse", "display"] }
 
 # Everything that touches Linux itself. All of it is Rust down to the system
 # calls (no libnftnl, libdbus, libwayland or libxcb), so a static musl build
@@ -57,10 +58,7 @@ windows-sys = { version = "0.101.0", features = [
     "Win32_System_Services",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
-    "Win32_System_Registry",
     "Win32_UI_Input_KeyboardAndMouse",
-    "Win32_UI_Shell",
-    "Win32_UI_WindowsAndMessaging",
 ] }
 
 # The firewall tests connect from a chosen source address, which the standard

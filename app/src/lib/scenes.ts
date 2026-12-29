@@ -95,19 +95,15 @@ export const GATES = {
   },
 } as const satisfies Record<string, Gate>;
 
-/** Settings from every place one can come from. */
 export const SETTINGS: DaemonSettings = {
   file: "/etc/desk-gate/desk-gate.toml",
-  sources: [
-    { value: "192.0.2.10", managed: true },
-    { value: "2001:db8::10", managed: false },
-  ],
-  users: [{ value: "ci-runner", managed: false }],
-  ports: [{ value: "11434", managed: false }],
-  idle_minutes: { value: 10, from: "default" },
-  drain_seconds: { value: 60, from: "daemon" },
-  min_mem_available_mib: { value: 8192, from: "file" },
-  gpu_reset_cooldown_minutes: { value: 30, from: "default" },
+  sources: ["192.0.2.10", "2001:db8::10"],
+  users: ["ci-runner"],
+  ports: ["11434"],
+  idle_minutes: { value: 10, default: 10 },
+  drain_seconds: { value: 60, default: 120 },
+  min_mem_available_mib: { value: 8192, default: 8192 },
+  gpu_reset_cooldown_minutes: { value: 30, default: 30 },
 };
 
 export type SceneName = keyof typeof GATES | "checking";

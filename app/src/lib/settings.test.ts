@@ -17,13 +17,13 @@ test("the shell's settings are read whole", () => {
   const { settings } = answer;
   if (!settings) throw new Error("the fixture has no settings");
   expect(clientsIn(settings)).toEqual([
-    { list: "sources", value: "192.0.2.10", managed: true },
-    { list: "sources", value: "2001:db8::10", managed: false },
-    { list: "users", value: "ci-runner", managed: false },
+    { list: "sources", value: "192.0.2.10" },
+    { list: "sources", value: "2001:db8::10" },
+    { list: "users", value: "ci-runner" },
   ]);
   for (const name of NUMBER_NAMES) {
     expect(settings[name].value).toBeTypeOf("number");
-    expect(["default", "file", "daemon"]).toContain(settings[name].from);
+    expect(settings[name].default).toBeTypeOf("number");
   }
   // Every setting the daemon sends has a place in the window.
   const shown = ["file", "sources", "users", "ports", ...NUMBER_NAMES];

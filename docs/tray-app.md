@@ -40,13 +40,9 @@ as the system is.
 **Changing the settings.** "Who is gated" adds a client, by a machine's address or the name of
 a user on this one, and takes one out. Settings has the gated ports, how long counts as idle,
 how long open connections get to finish, the memory to keep free and the wait after a GPU
-reset. A change works at once, with no restart. It is the same change `desk-gate config` makes:
-
-- Adding a client or a port needs no password, because it only tightens the gate.
-- Removing one, or changing a number, needs an administrator. The system asks for the
-  password, not the app: polkit on Linux (`pkexec`), User Account Control on Windows. Closing
-  that prompt changes nothing.
-- What `desk-gate.toml` sets has a padlock, and can only be changed in that file.
+reset. A change works at once, with no restart and no password, and is written into
+`desk-gate.toml`, as `desk-gate config` does it. The daemon takes one from whoever may
+override.
 
 ![The window in the light theme](tray-app/window-light.png)
 ![The window in the dark theme](tray-app/window-dark.png)

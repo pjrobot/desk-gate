@@ -3,7 +3,6 @@ import type { NumberName, NumberValue } from "@/lib/protocol.ts";
 import { NUMBERS, numberSays, typedNumber } from "@/lib/settings.ts";
 import { Button } from "./Button.tsx";
 import type { OnChange } from "./EditableList.tsx";
-import { Lock } from "./Lock.tsx";
 
 const ROW = "flex min-h-9 w-full items-center gap-3 px-1 text-left text-sm text-fg";
 
@@ -11,13 +10,11 @@ const ROW = "flex min-h-9 w-full items-center gap-3 px-1 text-left text-sm text-
 export function NumberSetting({
   name,
   setting,
-  file,
   busy,
   onChange,
 }: {
   name: NumberName;
   setting: NumberValue;
-  file: string;
   busy: boolean;
   onChange: OnChange;
 }) {
@@ -28,16 +25,6 @@ export function NumberSetting({
   const noteId = useId();
   const { label, unit, explains } = NUMBERS[name];
   const says = <span className="shrink-0 text-muted">{numberSays(name, setting.value)}</span>;
-
-  if (setting.from === "file") {
-    return (
-      <div className={ROW}>
-        <span className="flex-1">{label}</span>
-        {says}
-        <Lock file={file} />
-      </div>
-    );
-  }
 
   const change = async (value: number | null) => {
     const error = await onChange({ change: "set", setting: name, value });
@@ -108,14 +95,11 @@ export function NumberSetting({
                   : "text-center text-xs text-muted"
               }
             >
-              {problem ??
-                (busy
-                  ? "Waiting for the password…"
-                  : `${explains} Changing it asks for an administrator's password.`)}
+              {problem ?? explains}
             </p>
-            {setting.from === "daemon" && (
+            {setting.value !== setting.default && (
               <Button disabled={busy} onClick={() => change(null)}>
-                Back to the default
+                {`Back to the default (${numberSays(name, setting.default)})`}
               </Button>
             )}
             <div className="grid grid-cols-2 gap-5">

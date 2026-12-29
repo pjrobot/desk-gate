@@ -162,13 +162,13 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
         let Some(store) = &mut self.store else {
             return Ok(Err("this daemon's settings can't be changed".to_string()));
         };
-        let own = match store.changed(change, desk) {
-            Ok(Some(own)) => own,
+        let edit = match store.changed(change, desk) {
+            Ok(Some(edit)) => edit,
             Ok(None) => return Ok(Ok(false)),
             Err(why) => return Ok(Err(why)),
         };
         let before = store.effective().gate;
-        let after = store.effective_with(&own).gate;
+        let after = store.effective_with(&edit).gate;
         let regate = before != after;
         let enforcer = &mut self.backends.enforcer;
         if regate {
@@ -181,7 +181,7 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
         {
             Err(format!("the firewall would not take it ({e})"))
         } else {
-            store.keep(own)
+            store.keep(edit)
         };
         if let Err(why) = kept {
             if regate {
@@ -731,7 +731,6 @@ mod tests {
     fn desk_of(rig: &Rig) -> DeskStatus {
         let anyone = Peer {
             uid: 4242,
-            administrator: 4242 == 0,
             connection: 9,
         };
         rig.control
@@ -762,7 +761,6 @@ mod tests {
 
         let agent = Peer {
             uid: DESK,
-            administrator: DESK == 0,
             connection: 7,
         };
         rig.control
@@ -781,7 +779,6 @@ mod tests {
         rig.daemon.stop(NOW + 1);
         let anyone = Peer {
             uid: 4242,
-            administrator: 4242 == 0,
             connection: 9,
         };
         let status = rig
@@ -840,7 +837,6 @@ mod tests {
                 &Request::Status,
                 Peer {
                     uid: 4242,
-                    administrator: 4242 == 0,
                     connection: 9,
                 },
                 NOW,
@@ -968,7 +964,6 @@ mod tests {
         rig.tick(NOW);
         let agent = Peer {
             uid: DESK,
-            administrator: DESK == 0,
             connection: 7,
         };
         assert!(
@@ -1152,7 +1147,6 @@ mod tests {
     fn ask(rig: &mut Rig, request: &Request, now: u64) -> crate::protocol::Response {
         let root = Peer {
             uid: 0,
-            administrator: true,
             connection: 3,
         };
         let control = Arc::clone(&rig.control);
@@ -1176,7 +1170,6 @@ mod tests {
         rig.tick(NOW);
         let root = Peer {
             uid: 0,
-            administrator: true,
             connection: 3,
         };
         let control = Arc::clone(&rig.control);
@@ -1240,8 +1233,8 @@ mod tests {
         let mut rig = rig_with_store();
         rig.tick(NOW);
         rig.calls();
-        // Where the settings file is written first, something is in the way.
-        std::fs::create_dir(rig.dir.0.join("settings.toml.tmp")).unwrap();
+        // Where the file is written first, something is in the way.
+        std::fs::create_dir(rig.dir.0.join("desk-gate.toml.tmp")).unwrap();
         let response = ask(&mut rig, &add("192.0.2.20"), NOW + 1);
         assert!(response.error.unwrap().contains("nothing was changed"));
         assert_eq!(
@@ -1268,14 +1261,14 @@ mod tests {
         let daemon = RefCell::new(&mut rig.daemon);
         let root = Peer {
             uid: 0,
-            administrator: true,
             connection: 3,
         };
         let response = control.handle(&add("192.0.2.20"), root, NOW + 1, &|| {
             failed.set(daemon.borrow_mut().tick(NOW + 1).is_err());
         });
         assert!(failed.get() && !response.ok);
-        assert!(!rig.dir.0.join("settings.toml").exists());
+        let file = std::fs::read_to_string(rig.dir.0.join("desk-gate.toml")).unwrap();
+        assert!(!file.contains("192.0.2.20"));
     }
 
     #[test]

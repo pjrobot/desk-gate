@@ -63,7 +63,6 @@ export function Gated({
         hint="A machine's address, or the name of a user on this one."
         empty="Nobody yet, so the gate affects no one."
         entries={clientsIn(settings)}
-        file={settings.file}
         busy={busy}
         read={typedClient}
         before={(entry) => <Kind kind={entry.list === "users" ? "user" : "address"} />}

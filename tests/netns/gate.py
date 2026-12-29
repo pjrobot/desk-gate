@@ -224,7 +224,7 @@ class Gate:
         self.run = os.path.join(work, "run")
         self.meminfo = os.path.join(work, "meminfo")
         self.log_path = os.path.join(work, "daemon.log")
-        config = os.path.join(work, "desk-gate.toml")
+        self.config = config = os.path.join(work, "desk-gate.toml")
         os.mkdir(self.run)
         os.chmod(self.run, 0o755)
         with open(config, "w") as f:
@@ -420,6 +420,8 @@ def main():
     later = connect(LATER, "127.0.0.1")
     check("an address nobody gated connects", isinstance(later, socket.socket), str(later))
     add = {"cmd": "add", "list": "sources", "value": LATER}
+    with open(gate.config) as file:
+        written = file.read()
     answer = ask_as(OTHER_UID, gate.run, add)
     check("a user who is not at the desk may not add a client", answer["ok"] is False, str(answer))
     answer = ask_as(GATED_UID, gate.run, add)
@@ -435,13 +437,11 @@ def main():
     check("and is then destroyed", dead_without_a_word(later))
     check("`load` knows the new client too", gate.cli("load").returncode == 0 and refused(connect(LATER, "127.0.0.1")))
     answer = ask_as(OTHER_UID, gate.run, dict(add, cmd="remove"))
-    check("only an administrator may remove it", answer["ok"] is False and "administrator" in answer["error"], str(answer))
-    answer = ask_as(0, gate.run, dict(add, cmd="remove", value=V4))
-    check("what the config file gates can't be removed", answer["ok"] is False and "desk-gate.toml" in answer["error"], str(answer))
+    check("a user who is not at the desk may not remove it either", answer["ok"] is False, str(answer))
     answer = ask_as(0, gate.run, dict(add, cmd="remove"))
     check("root removes it, and it connects", answer["ok"] is True and isinstance(connect(LATER, "127.0.0.1"), socket.socket), str(answer))
-    answer = ask_as(0, gate.run, {"cmd": "set", "setting": "drain_seconds", "value": 9})
-    check("a number the config file sets can't be changed", answer["ok"] is False, str(answer))
+    with open(gate.config) as file:
+        check("the config file is as it was", file.read() == written, "")
     gate.memory(True)
     check("allowed again", gate.wait_state("allowed "), gate.state())
     check("the gate opens for the clients that are left", isinstance(connect(V4, "127.0.0.1"), socket.socket))

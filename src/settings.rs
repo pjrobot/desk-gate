@@ -1,35 +1,27 @@
-//! The settings in force: the administrator's file, and under it what was
-//! changed through the daemon.
+//! The settings in force, and changing them while the daemon runs.
 //!
-//! `desk-gate.toml` is never written by the daemon, and always wins. What is
-//! changed through the socket (`desk-gate config`, an app) goes in a file of
-//! the daemon's own:
+//! They are `desk-gate.toml`'s, and there is no other file: a change made
+//! through the socket (`desk-gate config`, an app) is written into it, and
+//! the rest of it, comments too, is left as it was. The file is read again
+//! for each change, so what someone has typed there since is kept, and comes
+//! into force with it.
 //!
-//! - a number set in `desk-gate.toml` can't be changed here;
-//! - for the lists (clients and ports) the two files are added together, and
-//!   an entry of `desk-gate.toml` can't be removed here.
-//!
-//! [`Store::changed`] is what a change would make of the daemon's file, or
-//! why it is refused. It changes nothing: the daemon first puts the gate it
-//! describes in place, and keeps the change only if that worked. Who may ask
-//! for a change is `control`'s business.
+//! [`Store::changed`] is what a change would make of the file, or why it is
+//! refused. It changes nothing: the daemon first puts the gate it describes
+//! in place, and writes the file only if that worked. Who may ask for a
+//! change is `control`'s business.
 
-use std::collections::BTreeSet;
-use std::fmt::Write as _;
 use std::net::IpAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use serde::Deserialize;
+use toml_edit::{Array, DocumentMut, Item, RawString, Value as TomlValue};
 
 use crate::config::{Config, ConfigError};
-use crate::protocol::{Entry, List, Number, Origin, Request, Settings, Value};
+use crate::protocol::{List, Number, Request, Settings, Value};
 use crate::ruleset::Gate;
 
-/// The daemon's own file, in its state directory.
-pub const FILE: &str = "settings.toml";
-
-/// Entries one list may have here. Nobody has this many; it bounds the file
-/// and the answer to `settings`.
+/// Entries one list may be given here. Nobody has this many; it bounds the
+/// file and the answer to `settings`.
 const MOST: usize = 128;
 
 /// Looks accounts up: the numbers of those that exist, and the names of
@@ -54,12 +46,6 @@ impl Change {
             _ => None,
         }
     }
-
-    /// Whether only an administrator may make it. Adding can only tighten
-    /// the gate; everything else can loosen it for good.
-    pub fn needs_administrator(&self) -> bool {
-        !matches!(self, Self::Add(..))
-    }
 }
 
 /// For the log.
@@ -72,98 +58,6 @@ impl std::fmt::Display for Change {
             Self::Set(number, Some(value)) => write!(f, "{} = {value}", number.name()),
             Self::Set(number, None) => write!(f, "{} back to the default", number.name()),
         }
-    }
-}
-
-/// What the daemon's own file holds.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Own {
-    sources: Vec<IpAddr>,
-    users: Vec<String>,
-    /// While `desk-gate.toml` says nothing of ports this is the whole list,
-    /// in place of the default. Otherwise it is added to that file's.
-    ports: Option<Vec<u16>>,
-    idle_minutes: Option<u64>,
-    drain_seconds: Option<u64>,
-    min_mem_available_mib: Option<u64>,
-    gpu_reset_cooldown_minutes: Option<u64>,
-}
-
-impl Own {
-    fn number(&self, number: Number) -> Option<u64> {
-        match number {
-            Number::IdleMinutes => self.idle_minutes,
-            Number::DrainSeconds => self.drain_seconds,
-            Number::MinMemAvailableMib => self.min_mem_available_mib,
-            Number::GpuResetCooldownMinutes => self.gpu_reset_cooldown_minutes,
-        }
-    }
-
-    fn number_mut(&mut self, number: Number) -> &mut Option<u64> {
-        match number {
-            Number::IdleMinutes => &mut self.idle_minutes,
-            Number::DrainSeconds => &mut self.drain_seconds,
-            Number::MinMemAvailableMib => &mut self.min_mem_available_mib,
-            Number::GpuResetCooldownMinutes => &mut self.gpu_reset_cooldown_minutes,
-        }
-    }
-
-    fn parse(text: &str) -> Result<Self, ConfigError> {
-        let own: Self = toml::from_str(text).map_err(|e| ConfigError(e.message().to_string()))?;
-        if let Some(ports) = &own.ports
-            && (ports.is_empty() || ports.contains(&0))
-        {
-            return Err(ConfigError(
-                "ports must list at least one port, and not 0".into(),
-            ));
-        }
-        for number in Number::ALL {
-            if let Some(value) = own.number(number) {
-                in_range(number, value).map_err(ConfigError)?;
-            }
-        }
-        Ok(own)
-    }
-
-    fn text(&self) -> String {
-        let mut text = String::from(
-            "# Written by the desk-gate daemon, for `desk-gate config`. Change it with that:\n\
-             # an edit here is read only when the daemon starts. What desk-gate.toml sets\n\
-             # comes before anything here.\n",
-        );
-        // A TOML basic string, for names that may hold a backslash.
-        let quoted = |value: &str| toml::Value::from(value).to_string();
-        let mut list = |name: &str, values: Vec<String>| {
-            if !values.is_empty() {
-                let _ = writeln!(text, "{name} = [{}]", values.join(", "));
-            }
-        };
-        list(
-            "sources",
-            self.sources
-                .iter()
-                .map(|ip| quoted(&ip.to_string()))
-                .collect(),
-        );
-        list(
-            "users",
-            self.users.iter().map(|user| quoted(user)).collect(),
-        );
-        list(
-            "ports",
-            self.ports
-                .iter()
-                .flatten()
-                .map(ToString::to_string)
-                .collect(),
-        );
-        for number in Number::ALL {
-            if let Some(value) = self.number(number) {
-                let _ = writeln!(text, "{} = {value}", number.name());
-            }
-        }
-        text
     }
 }
 
@@ -193,7 +87,14 @@ fn number_of(config: &Config, number: Number) -> u64 {
     }
 }
 
-/// The two files taken together, and the gate they describe.
+/// The file as a change would leave it, and what it then says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Edit {
+    text: String,
+    config: Config,
+}
+
+/// Settings, and the gate they describe.
 #[derive(Debug, Clone)]
 pub struct Effective {
     pub config: Config,
@@ -201,47 +102,27 @@ pub struct Effective {
     /// The gated users' numbers. Not the gate's `uids`, which are empty
     /// where local users can't be gated.
     pub gated: Vec<u32>,
-    /// The users that are no account here.
+    /// Gated names that no account has.
     pub missing: Vec<String>,
 }
 
 pub struct Store {
-    /// `desk-gate.toml`, as it was when the daemon started, and which
-    /// settings it has.
+    /// `desk-gate.toml`.
     file: PathBuf,
-    base: Config,
-    set: BTreeSet<String>,
-    /// The daemon's own file.
-    path: PathBuf,
-    own: Own,
+    config: Config,
     accounts: Accounts,
     /// Whether the firewall here can tell local users apart.
     gates_users: bool,
 }
 
 impl Store {
-    /// Reads both files. One that isn't there sets nothing; one that can't be
+    /// Reads the file. One that isn't there sets nothing; one that can't be
     /// read or understood is an error, as leaving out a client would open
     /// the gate to it.
-    pub fn load(
-        file: PathBuf,
-        path: PathBuf,
-        accounts: Accounts,
-        gates_users: bool,
-    ) -> Result<Self, ConfigError> {
-        let (base, set) = Config::load_layer(&file)?;
-        let wrong = |e: &dyn std::fmt::Display| ConfigError(format!("{}: {e}", path.display()));
-        let own = match std::fs::read_to_string(&path) {
-            Ok(text) => Own::parse(&text).map_err(|e| wrong(&e))?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Own::default(),
-            Err(e) => return Err(wrong(&e)),
-        };
+    pub fn load(file: PathBuf, accounts: Accounts, gates_users: bool) -> Result<Self, ConfigError> {
         Ok(Self {
+            config: Config::load(&file)?,
             file,
-            base,
-            set,
-            path,
-            own,
             accounts,
             gates_users,
         })
@@ -249,35 +130,25 @@ impl Store {
 
     /// The settings in force.
     pub fn effective(&self) -> Effective {
-        self.effective_with(&self.own)
+        self.described_by(self.config.clone())
     }
 
-    /// What they would be if the daemon's file held `own`.
-    pub fn effective_with(&self, own: &Own) -> Effective {
-        let mut config = self.base.clone();
-        for ip in &own.sources {
-            if !config.sources.contains(ip) {
-                config.sources.push(*ip);
-            }
+    /// What they would be with `edit` made.
+    pub fn effective_with(&self, edit: &Edit) -> Effective {
+        self.described_by(self.at_run_time(edit.config.clone()))
+    }
+
+    /// The daemon's own rhythm is what it was started with: how often it
+    /// looks, and how long an allow lasts between looks, go together.
+    fn at_run_time(&self, config: Config) -> Config {
+        Config {
+            poll_seconds: self.config.poll_seconds,
+            open_ttl: self.config.open_ttl,
+            ..config
         }
-        for user in &own.users {
-            if !config.users.contains(user) {
-                config.users.push(user.clone());
-            }
-        }
-        config.ports = self.ports(own);
-        for number in Number::ALL {
-            if !self.set.contains(number.name())
-                && let Some(value) = own.number(number)
-            {
-                *match number {
-                    Number::IdleMinutes => &mut config.idle_minutes,
-                    Number::DrainSeconds => &mut config.drain_seconds,
-                    Number::MinMemAvailableMib => &mut config.min_mem_available_mib,
-                    Number::GpuResetCooldownMinutes => &mut config.gpu_reset_cooldown_minutes,
-                } = value;
-            }
-        }
+    }
+
+    fn described_by(&self, config: Config) -> Effective {
         let (gated, missing) = (self.accounts)(&config.users);
         let gate = Gate {
             ports: config.ports.clone(),
@@ -299,230 +170,289 @@ impl Store {
         }
     }
 
-    fn ports(&self, own: &Own) -> Vec<u16> {
-        let Some(added) = &own.ports else {
-            return self.base.ports.clone();
-        };
-        if !self.set.contains("ports") {
-            return added.clone();
-        }
-        let mut ports = self.base.ports.clone();
-        for port in added {
-            if !ports.contains(port) {
-                ports.push(*port);
-            }
-        }
-        ports
-    }
-
-    /// What `change` would make of the daemon's file; `None` when it is so
-    /// already. `desk` is the user whose session is at the desk, or `None`
-    /// if that can't be told.
+    /// What `change` would make of the file; `None` when it is so already.
+    /// `desk` is the user whose session is at the desk, or `None` if that
+    /// can't be told.
     pub fn changed(
         &self,
         change: &Change,
         desk: Option<Option<u32>>,
-    ) -> Result<Option<Own>, String> {
-        let mut own = self.own.clone();
-        match change {
-            Change::Add(list, value) => self.add(&mut own, *list, value, desk)?,
-            Change::Remove(list, value) => self.remove(&mut own, *list, value)?,
-            Change::Set(number, value) => {
-                if self.set.contains(number.name()) {
-                    return Err(self.managed(number.name()));
-                }
-                if let Some(value) = value {
-                    in_range(*number, *value)?;
-                }
-                *own.number_mut(*number) = *value;
-            }
-        }
-        Ok((own != self.own).then_some(own))
+    ) -> Result<Option<Edit>, String> {
+        let text = match std::fs::read_to_string(&self.file) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(self.at(&e)),
+        };
+        let now = Config::parse(&text).map_err(|e| self.at(&e))?;
+        let edited = match change {
+            Change::Add(list, value) => self.add(&text, &now, *list, value, desk)?,
+            Change::Remove(list, value) => remove(&text, &now, *list, value)?,
+            Change::Set(number, value) => set(&text, &now, *number, *value)?,
+        };
+        let Some(edited) = edited else {
+            return Ok(None);
+        };
+        // What was asked for is in the words of the file, or it is not done.
+        let config = Config::parse(&edited).map_err(|e| self.at(&e))?;
+        Ok(Some(Edit {
+            text: edited,
+            config,
+        }))
     }
 
-    fn managed(&self, what: &str) -> String {
-        format!(
-            "{what} is set in {}, which comes first: change it there",
-            self.file.display()
-        )
+    fn at(&self, error: &dyn std::fmt::Display) -> String {
+        format!("{}: {error}", self.file.display())
     }
 
     fn add(
         &self,
-        own: &mut Own,
+        text: &str,
+        now: &Config,
         list: List,
         value: &str,
         desk: Option<Option<u32>>,
-    ) -> Result<(), String> {
-        let room = |held: usize| {
-            if held < MOST {
-                Ok(())
-            } else {
-                Err(format!("{} has {MOST} entries already", list.name()))
-            }
-        };
-        match list {
+    ) -> Result<Option<String>, String> {
+        let (there, value) = match list {
             List::Sources => {
                 let ip = address(value)?;
                 if ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() {
                     return Err(format!("{ip} is not another machine's address"));
                 }
-                if !self.base.sources.contains(&ip) && !own.sources.contains(&ip) {
-                    room(own.sources.len())?;
-                    own.sources.push(ip);
-                }
+                (holds(now, ip), TomlValue::from(ip.to_string()))
             }
             List::Users => {
-                let user = value.to_string();
-                let (numbers, missing) = (self.accounts)(std::slice::from_ref(&user));
-                if !missing.is_empty() || numbers.is_empty() {
-                    return Err(format!("{value:?} is not an account here"));
-                }
-                // A gated user may ask the daemon for nothing: gating root,
-                // or whoever is sitting here, would leave nobody who can
-                // undo it or work the gate.
-                if numbers.contains(&0) {
-                    return Err("root can't be gated".to_string());
-                }
-                match desk {
-                    None => {
-                        return Err(
-                            "can't tell who is at the desk just now, so no user can be gated"
-                                .to_string(),
-                        );
-                    }
-                    Some(Some(desk)) if numbers.contains(&desk) => {
-                        return Err(format!(
-                            "{value:?} is the user at the desk, and would no longer be able to work the gate"
-                        ));
-                    }
-                    Some(_) => {}
-                }
-                if !self.base.users.contains(&user) && !own.users.contains(&user) {
-                    room(own.users.len())?;
-                    own.users.push(user);
-                }
+                self.may_be_gated(value, desk)?;
+                (
+                    now.users.iter().any(|user| user == value),
+                    TomlValue::from(value),
+                )
             }
             List::Ports => {
                 let port = port(value)?;
-                let mut ports = self.ports(own);
-                if !ports.contains(&port) {
-                    room(ports.len())?;
-                    if self.set.contains("ports") {
-                        own.ports.get_or_insert_default().push(port);
-                    } else {
-                        // The default port stays gated: adding must never
-                        // let anything go.
-                        ports.push(port);
-                        own.ports = Some(ports);
-                    }
-                }
+                (now.ports.contains(&port), TomlValue::from(i64::from(port)))
             }
+        };
+        if there {
+            return Ok(None);
         }
-        Ok(())
+        if entries(now, list).len() >= MOST {
+            return Err(format!("{} has {MOST} entries already", list.name()));
+        }
+        edit_list(text, now, list, |array| push(array, value)).map(Some)
     }
 
-    fn remove(&self, own: &mut Own, list: List, value: &str) -> Result<(), String> {
-        let absent = || format!("{value:?} is not in {}", list.name());
-        match list {
-            List::Sources => {
-                let ip = address(value)?;
-                if self.base.sources.contains(&ip) {
-                    return Err(self.managed(value));
-                }
-                let at = own.sources.iter().position(|held| *held == ip);
-                own.sources.remove(at.ok_or_else(absent)?);
-            }
-            List::Users => {
-                if self.base.users.iter().any(|user| user == value) {
-                    return Err(self.managed(value));
-                }
-                let at = own.users.iter().position(|held| held == value);
-                own.users.remove(at.ok_or_else(absent)?);
-            }
-            List::Ports => {
-                let port = port(value)?;
-                let managed = self.set.contains("ports");
-                if managed && self.base.ports.contains(&port) {
-                    return Err(self.managed(value));
-                }
-                let mut ports = if managed {
-                    own.ports.clone().unwrap_or_default()
-                } else {
-                    self.ports(own)
-                };
-                let at = ports.iter().position(|held| *held == port);
-                ports.remove(at.ok_or_else(absent)?);
-                if ports.is_empty() && !managed {
-                    return Err("the last port can't be removed".to_string());
-                }
-                own.ports = (!ports.is_empty()).then_some(ports);
-            }
+    /// A gated user may ask the daemon for nothing: gating root, or whoever
+    /// is sitting here, would leave nobody who can undo it or work the gate.
+    fn may_be_gated(&self, user: &str, desk: Option<Option<u32>>) -> Result<(), String> {
+        let (numbers, missing) = (self.accounts)(std::slice::from_ref(&user.to_string()));
+        if !missing.is_empty() || numbers.is_empty() {
+            return Err(format!("{user:?} is not an account here"));
         }
-        Ok(())
+        if numbers.contains(&0) {
+            return Err("root can't be gated".to_string());
+        }
+        match desk {
+            None => {
+                Err("can't tell who is at the desk just now, so no user can be gated".to_string())
+            }
+            Some(Some(desk)) if numbers.contains(&desk) => Err(format!(
+                "{user:?} is the user at the desk, and would no longer be able to work the gate"
+            )),
+            Some(_) => Ok(()),
+        }
     }
 
-    /// Writes the daemon's file, whole or not at all, and holds to it.
-    pub fn keep(&mut self, own: Own) -> Result<(), String> {
+    /// Writes the file, whole or not at all, and holds to it.
+    pub fn keep(&mut self, edit: Edit) -> Result<(), String> {
         let write = || -> std::io::Result<()> {
-            let tmp = self.path.with_extension("toml.tmp");
-            let mut file = std::fs::File::create(&tmp)?;
-            std::io::Write::write_all(&mut file, own.text().as_bytes())?;
-            file.sync_all()?;
-            drop(file);
-            std::fs::rename(&tmp, &self.path)
+            // A link stays one: what it points to is replaced.
+            let file = match self.file.canonicalize() {
+                Ok(file) => file,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => self.file.clone(),
+                Err(e) => return Err(e),
+            };
+            let tmp = file.with_extension("toml.tmp");
+            let mut out = std::fs::File::create(&tmp)?;
+            if let Ok(before) = std::fs::metadata(&file) {
+                std::fs::set_permissions(&tmp, before.permissions())?;
+            }
+            std::io::Write::write_all(&mut out, edit.text.as_bytes())?;
+            out.sync_all()?;
+            drop(out);
+            std::fs::rename(&tmp, &file)
         };
-        write().map_err(|e| format!("can't write {}: {e}", self.path.display()))?;
-        self.own = own;
+        write().map_err(|e| format!("can't write {}: {e}", self.file.display()))?;
+        self.config = self.at_run_time(edit.config);
         Ok(())
     }
 
-    /// The settings in force, and where each comes from.
+    /// The settings in force, as a person is shown them.
     pub fn view(&self) -> Settings {
-        let config = self.effective().config;
-        let entry = |value: String, managed: bool| Entry { value, managed };
+        let defaults = Config::default();
         let number = |number: Number| Value {
-            value: number_of(&config, number),
-            from: if self.set.contains(number.name()) {
-                Origin::File
-            } else if self.own.number(number).is_some() {
-                Origin::Daemon
-            } else {
-                Origin::Default
-            },
+            value: number_of(&self.config, number),
+            default: number_of(&defaults, number),
         };
-        let ports_set = self.set.contains("ports");
         Settings {
             file: self.file.display().to_string(),
-            sources: config
-                .sources
-                .iter()
-                .map(|ip| entry(ip.to_string(), self.base.sources.contains(ip)))
-                .collect(),
-            users: config
-                .users
-                .iter()
-                .map(|user| entry(user.clone(), self.base.users.contains(user)))
-                .collect(),
-            ports: config
-                .ports
-                .iter()
-                .map(|port| {
-                    entry(
-                        port.to_string(),
-                        ports_set && self.base.ports.contains(port),
-                    )
-                })
-                .collect(),
+            sources: entries(&self.config, List::Sources),
+            users: entries(&self.config, List::Users),
+            ports: entries(&self.config, List::Ports),
             idle_minutes: number(Number::IdleMinutes),
             drain_seconds: number(Number::DrainSeconds),
             min_mem_available_mib: number(Number::MinMemAvailableMib),
             gpu_reset_cooldown_minutes: number(Number::GpuResetCooldownMinutes),
         }
     }
+}
 
-    pub fn path(&self) -> &Path {
-        &self.path
+fn entries(config: &Config, list: List) -> Vec<String> {
+    match list {
+        List::Sources => config.sources.iter().map(ToString::to_string).collect(),
+        List::Users => config.users.clone(),
+        List::Ports => config.ports.iter().map(ToString::to_string).collect(),
+    }
+}
+
+/// Whether `ip` is gated, whichever way the file writes it.
+fn holds(config: &Config, ip: IpAddr) -> bool {
+    config.sources.iter().any(|held| held.to_canonical() == ip)
+}
+
+fn remove(text: &str, now: &Config, list: List, value: &str) -> Result<Option<String>, String> {
+    let at = match list {
+        List::Sources => {
+            let ip = address(value)?;
+            now.sources
+                .iter()
+                .position(|held| held.to_canonical() == ip)
+        }
+        List::Users => now.users.iter().position(|held| held == value),
+        List::Ports => {
+            let port = port(value)?;
+            now.ports.iter().position(|held| *held == port)
+        }
+    };
+    let at = at.ok_or_else(|| format!("{value:?} is not in {}", list.name()))?;
+    if list == List::Ports && now.ports.len() == 1 {
+        return Err("the last port can't be removed".to_string());
+    }
+    edit_list(text, now, list, |array| take(array, at)).map(Some)
+}
+
+fn set(
+    text: &str,
+    now: &Config,
+    number: Number,
+    value: Option<u64>,
+) -> Result<Option<String>, String> {
+    let default = number_of(&Config::default(), number);
+    if let Some(value) = value {
+        in_range(number, value)?;
+    }
+    let wanted = value.unwrap_or(default);
+    if wanted == number_of(now, number) {
+        return Ok(None);
+    }
+    let mut document = document(text)?;
+    let name = number.name();
+    if let Some(held) = document.get_mut(name).and_then(Item::as_value_mut) {
+        let around = held.decor().clone();
+        *held = TomlValue::from(i64::try_from(wanted).map_err(|e| e.to_string())?);
+        *held.decor_mut() = around;
+        return Ok(Some(document.to_string()));
+    }
+    Ok(Some(with_new_line(text, name, &wanted.to_string())))
+}
+
+fn document(text: &str) -> Result<DocumentMut, String> {
+    text.parse::<DocumentMut>()
+        .map_err(|e| e.message().to_string())
+}
+
+/// `text` with `list` changed by `edit`. A list the file does not have
+/// starts out as the one in force, which is the default.
+fn edit_list(
+    text: &str,
+    now: &Config,
+    list: List,
+    edit: impl FnOnce(&mut Array),
+) -> Result<String, String> {
+    let mut document = document(text)?;
+    if let Some(array) = document.get_mut(list.name()).and_then(Item::as_array_mut) {
+        edit(array);
+        return Ok(document.to_string());
+    }
+    let mut array = Array::new();
+    for entry in entries(now, list) {
+        array.push(match list {
+            List::Ports => TomlValue::from(i64::from(port(&entry)?)),
+            _ => TomlValue::from(entry),
+        });
+    }
+    edit(&mut array);
+    Ok(with_new_line(text, list.name(), array.to_string().trim()))
+}
+
+/// `text` with a setting it does not have yet: in place of the example's
+/// `#name = ...` where that is there, under the words that explain it, and
+/// otherwise at the end.
+fn with_new_line(text: &str, name: &str, value: &str) -> String {
+    let line = format!("{name} = {value}");
+    let example = text.lines().position(|line| {
+        line.strip_prefix('#')
+            .and_then(|rest| rest.trim_start().strip_prefix(name))
+            .is_some_and(|rest| rest.trim_start().starts_with('='))
+    });
+    let mut lines: Vec<&str> = text.lines().collect();
+    match example {
+        Some(at) => lines[at] = &line,
+        None => lines.push(&line),
+    }
+    lines.join("\n") + "\n"
+}
+
+fn raw(text: Option<&RawString>) -> String {
+    text.and_then(RawString::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// Adds `value` last. In a list with a line for each entry it gets its own,
+/// and a comment after the entry before it stays with that one.
+fn push(array: &mut Array, value: TomlValue) {
+    let trailing = raw(Some(array.trailing()));
+    if array.is_empty() || !trailing.contains('\n') {
+        array.push(value);
+        return;
+    }
+    let first = raw(array.get(0).and_then(|first| first.decor().prefix()));
+    let indent = first.rsplit('\n').next().unwrap_or_default().to_string();
+    let before = format!("{}\n{indent}", trailing.trim_end());
+    array.push_formatted(value.decorated(before, ""));
+    array.set_trailing("\n");
+    array.set_trailing_comma(true);
+}
+
+/// Takes out the entry at `at`, with the comment after it on its line. What
+/// the line before it ends with is kept.
+fn take(array: &mut Array, at: usize) {
+    let removed = array.remove(at);
+    let before = raw(removed.decor().prefix());
+    let after = match array.get(at) {
+        Some(next) => raw(next.decor().prefix()),
+        None => raw(Some(array.trailing())),
+    };
+    // Up to its first line break, what follows an entry belongs to the one
+    // before it.
+    let kept = match (before.split_once('\n'), after.split_once('\n')) {
+        (Some((ends, _)), Some((_, rest))) => format!("{ends}\n{rest}"),
+        _ if at == 0 && array.get(0).is_some() => before,
+        _ => return,
+    };
+    match array.get_mut(at) {
+        Some(next) => next.decor_mut().set_prefix(kept),
+        None => array.set_trailing(kept),
     }
 }
 
@@ -566,25 +496,23 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn store(dir: &RunDir, file: &str) -> Store {
-        let toml = dir.0.join("desk-gate.toml");
-        std::fs::write(&toml, file).unwrap();
+        std::fs::write(dir.0.join("desk-gate.toml"), file).unwrap();
         load(dir).unwrap()
     }
 
-    pub(crate) fn load(dir: &RunDir) -> Result<Store, ConfigError> {
-        Store::load(
-            dir.0.join("desk-gate.toml"),
-            dir.0.join(FILE),
-            accounts(),
-            true,
-        )
+    fn load(dir: &RunDir) -> Result<Store, ConfigError> {
+        Store::load(dir.0.join("desk-gate.toml"), accounts(), true)
+    }
+
+    fn text(dir: &RunDir) -> String {
+        std::fs::read_to_string(dir.0.join("desk-gate.toml")).unwrap()
     }
 
     const DESK: Option<Option<u32>> = Some(Some(1000));
 
     fn make(store: &mut Store, change: Change) -> Result<(), String> {
         match store.changed(&change, DESK)? {
-            Some(own) => store.keep(own),
+            Some(edit) => store.keep(edit),
             None => Ok(()),
         }
     }
@@ -598,58 +526,124 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn what_is_added_is_gated_with_what_the_file_has_and_survives_a_restart() {
+    fn a_change_is_in_the_file_and_survives_a_restart() {
         let dir = RunDir::new();
         let mut store = store(&dir, "sources = [\"192.0.2.10\"]\nports = [8080]\n");
         add(&mut store, List::Sources, "192.0.2.20").unwrap();
         add(&mut store, List::Sources, "2001:db8::20").unwrap();
         add(&mut store, List::Users, "ci-runner").unwrap();
         add(&mut store, List::Ports, "1234").unwrap();
+        remove(&mut store, List::Sources, "192.0.2.10").unwrap();
+        make(&mut store, Change::Set(Number::IdleMinutes, Some(20))).unwrap();
+        assert_eq!(
+            text(&dir),
+            "sources = [\"192.0.2.20\", \"2001:db8::20\"]\nports = [8080, 1234]\nusers = [\"ci-runner\"]\nidle_minutes = 20\n"
+        );
         let again = load(&dir).unwrap();
         for store in [&store, &again] {
-            let gate = store.effective().gate;
-            assert_eq!(gate.v4.len(), 2);
-            assert_eq!(gate.v6.len(), 1);
-            assert_eq!(gate.uids, [947]);
-            assert_eq!(gate.ports, [8080, 1234]);
+            let effective = store.effective();
+            assert_eq!(effective.gate.uids, [947]);
+            assert_eq!(effective.gate.ports, [8080, 1234]);
+            assert_eq!(effective.config.idle_minutes, 20);
         }
         assert_eq!(again.view(), store.view());
-        assert!(again.view().sources[0].managed);
-        assert!(!again.view().sources[1].managed);
     }
 
     #[test]
-    fn what_the_file_sets_can_be_neither_changed_nor_removed() {
+    fn the_rest_of_the_file_is_left_as_it_was() {
         let dir = RunDir::new();
-        let text = "sources = [\"192.0.2.10\"]\nusers = [\"ci-runner\"]\nports = [8080]\nidle_minutes = 5\n";
-        let mut store = store(&dir, text);
-        for refused in [
-            remove(&mut store, List::Sources, "192.0.2.10"),
-            remove(&mut store, List::Users, "ci-runner"),
-            remove(&mut store, List::Ports, "8080"),
-            make(&mut store, Change::Set(Number::IdleMinutes, Some(20))),
-            make(&mut store, Change::Set(Number::IdleMinutes, None)),
-        ] {
-            let error = refused.unwrap_err();
-            assert!(error.contains("desk-gate.toml"), "{error}");
-        }
-        assert!(!store.path().exists());
+        let mut store = store(
+            &dir,
+            "# Mine.\nsources = [\n  \"192.0.2.10\", # the CI host\n  \"192.0.2.11\", # the NAS\n]\n\n# Lunch.\nidle_minutes = 5 # short\npoll_seconds = 20\n",
+        );
+        add(&mut store, List::Sources, "192.0.2.12").unwrap();
+        make(&mut store, Change::Set(Number::IdleMinutes, Some(30))).unwrap();
         assert_eq!(
-            std::fs::read_to_string(dir.0.join("desk-gate.toml")).unwrap(),
-            text
+            text(&dir),
+            "# Mine.\nsources = [\n  \"192.0.2.10\", # the CI host\n  \"192.0.2.11\", # the NAS\n  \"192.0.2.12\",\n]\n\n# Lunch.\nidle_minutes = 30 # short\npoll_seconds = 20\n"
+        );
+        remove(&mut store, List::Sources, "192.0.2.11").unwrap();
+        assert!(
+            text(&dir).contains("[\n  \"192.0.2.10\", # the CI host\n  \"192.0.2.12\",\n]\n"),
+            "{}",
+            text(&dir)
+        );
+        remove(&mut store, List::Sources, "192.0.2.10").unwrap();
+        remove(&mut store, List::Sources, "192.0.2.12").unwrap();
+        assert!(store.view().sources.is_empty());
+        assert!(!text(&dir).contains("the CI host"), "{}", text(&dir));
+    }
+
+    #[test]
+    fn the_example_is_filled_in_where_it_explains_the_setting() {
+        let dir = RunDir::new();
+        let example = include_str!("../desk-gate.toml.example");
+        let mut store = store(&dir, example);
+        add(&mut store, List::Sources, "192.0.2.20").unwrap();
+        make(&mut store, Change::Set(Number::DrainSeconds, Some(5))).unwrap();
+        add(&mut store, List::Ports, "8080").unwrap();
+        assert_eq!(
+            text(&dir),
+            example
+                .replace("#sources = []", "sources = [\"192.0.2.20\"]")
+                .replace("#drain_seconds = 120", "drain_seconds = 5")
+                .replace("#ports = [11434]", "ports = [11434, 8080]")
         );
     }
 
     #[test]
-    fn a_number_the_file_comes_to_set_wins_over_one_set_before() {
+    fn what_was_typed_in_the_file_since_is_kept_and_comes_into_force() {
         let dir = RunDir::new();
-        let mut first = store(&dir, "");
-        make(&mut first, Change::Set(Number::IdleMinutes, Some(20))).unwrap();
-        assert_eq!(first.effective().config.idle_minutes, 20);
-        assert_eq!(first.view().idle_minutes.from, Origin::Daemon);
-        let second = store(&dir, "idle_minutes = 5\n");
-        assert_eq!(second.effective().config.idle_minutes, 5);
-        assert_eq!(second.view().idle_minutes.from, Origin::File);
+        let mut store = store(&dir, "poll_seconds = 15\n");
+        std::fs::write(
+            dir.0.join("desk-gate.toml"),
+            "poll_seconds = 5\nopen_ttl = 8\nusers = [\"ci-runner\"]\n",
+        )
+        .unwrap();
+        add(&mut store, List::Sources, "192.0.2.20").unwrap();
+        let effective = store.effective();
+        assert_eq!(effective.gate.uids, [947]);
+        // The daemon goes on looking every 15 seconds until it is restarted,
+        // and an allow of 8 would run out in between.
+        assert_eq!(effective.gate.open_ttl, 60);
+        assert_eq!(load(&dir).unwrap().effective().gate.open_ttl, 8);
+    }
+
+    #[test]
+    fn a_file_that_makes_no_sense_is_not_written_to() {
+        let dir = RunDir::new();
+        let mut store = store(&dir, "");
+        std::fs::write(dir.0.join("desk-gate.toml"), "sources = [\n").unwrap();
+        let error = add(&mut store, List::Sources, "192.0.2.20").unwrap_err();
+        assert!(error.contains("desk-gate.toml"), "{error}");
+        assert_eq!(text(&dir), "sources = [\n");
+        assert!(load(&dir).is_err());
+    }
+
+    #[test]
+    fn a_file_that_is_not_there_is_made() {
+        let dir = RunDir::new();
+        let mut store = load(&dir).unwrap();
+        add(&mut store, List::Sources, "192.0.2.20").unwrap();
+        assert_eq!(text(&dir), "sources = [\"192.0.2.20\"]\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_files_mode_and_a_link_to_it_are_kept() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = RunDir::new();
+        let real = dir.0.join("real.toml");
+        std::fs::write(&real, "").unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o640)).unwrap();
+        std::os::unix::fs::symlink(&real, dir.0.join("desk-gate.toml")).unwrap();
+        let mut store = load(&dir).unwrap();
+        add(&mut store, List::Sources, "192.0.2.20").unwrap();
+        let link = std::fs::symlink_metadata(dir.0.join("desk-gate.toml")).unwrap();
+        assert!(link.is_symlink());
+        let mode = std::fs::metadata(&real).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
+        assert!(text(&dir).contains("192.0.2.20"));
     }
 
     #[test]
@@ -659,10 +653,9 @@ pub(crate) mod tests {
         make(&mut store, Change::Set(Number::DrainSeconds, Some(5))).unwrap();
         make(&mut store, Change::Set(Number::DrainSeconds, None)).unwrap();
         let value = store.view().drain_seconds;
-        assert_eq!((value.value, value.from), (120, Origin::Default));
+        assert_eq!((value.value, value.default), (120, 120));
     }
 
-    // Adding needs no administrator, so it must never let anything go.
     #[test]
     fn adding_a_port_keeps_the_default_one() {
         let dir = RunDir::new();
@@ -670,7 +663,7 @@ pub(crate) mod tests {
         add(&mut store, List::Ports, "8080").unwrap();
         assert_eq!(store.effective().gate.ports, [11434, 8080]);
         remove(&mut store, List::Ports, "11434").unwrap();
-        assert_eq!(store.effective().gate.ports, [8080]);
+        assert_eq!(text(&dir), "ports = [8080]\n");
         assert!(remove(&mut store, List::Ports, "8080").is_err());
     }
 
@@ -681,7 +674,7 @@ pub(crate) mod tests {
         let try_user = |user: &str, desk| {
             store
                 .changed(&Change::Add(List::Users, user.to_string()), desk)
-                .map(|own| own.is_some())
+                .map(|edit| edit.is_some())
         };
         for user in ["root", "0", "desk", "1000", "nobody-here"] {
             assert!(try_user(user, DESK).is_err(), "{user}");
@@ -713,16 +706,18 @@ pub(crate) mod tests {
             assert!(make(&mut store, Change::Set(number, Some(value))).is_err());
         }
         assert!(remove(&mut store, List::Sources, "192.0.2.10").is_err());
-        assert!(!store.path().exists());
+        assert_eq!(text(&dir), "");
     }
 
     #[test]
     fn adding_what_is_there_changes_nothing() {
         let dir = RunDir::new();
-        let mut store = store(&dir, "sources = [\"192.0.2.10\"]\n");
+        let file = "sources = [\"192.0.2.10\"]\n";
+        let mut store = store(&dir, file);
         add(&mut store, List::Sources, "::ffff:192.0.2.10").unwrap();
         add(&mut store, List::Ports, "11434").unwrap();
-        assert!(!store.path().exists());
+        make(&mut store, Change::Set(Number::IdleMinutes, Some(10))).unwrap();
+        assert_eq!(text(&dir), file);
     }
 
     #[test]
@@ -736,27 +731,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_damaged_file_is_an_error_and_not_an_open_gate() {
-        let dir = RunDir::new();
-        drop(store(&dir, ""));
-        for text in [
-            "sources = [",
-            "ports = []",
-            "idle_minutes = 0",
-            "colour = 1",
-        ] {
-            std::fs::write(dir.0.join(FILE), text).unwrap();
-            let error = load(&dir).err().unwrap().to_string();
-            assert!(error.contains(FILE), "{error}");
-        }
-    }
-
-    #[test]
     fn a_name_with_a_backslash_is_written_so_it_can_be_read() {
-        let own = Own {
-            users: vec!["OFFICE\\ci \"x\"".to_string()],
-            ..Own::default()
-        };
-        assert_eq!(Own::parse(&own.text()).unwrap(), own);
+        let user = "OFFICE\\ci \"x\"";
+        let text = edit_list("", &Config::default(), List::Users, |array| {
+            push(array, TomlValue::from(user));
+        })
+        .unwrap();
+        assert_eq!(Config::parse(&text).unwrap().users, [user]);
     }
 }

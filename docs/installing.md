@@ -73,18 +73,18 @@ gh attestation verify "desk-gate-linux-$arch.deb" --repo pjrobot/desk-gate
 
 ## The settings, and the config file
 
-`desk-gate config` shows every setting and where it comes from, and changes the clients, the
-ports and the main numbers at once. Whoever is at the desk may add a client or a port;
-removing one, or changing a number, needs `sudo`. `desk-gate help config` has the details.
+`desk-gate config` shows the settings and changes the clients, the ports and the main numbers
+at once. So does the tray app. Whoever is at the desk may change them, and so may root.
+`desk-gate help config` has the details.
 
-A config manager can write `/etc/desk-gate/desk-gate.toml` instead. desk-gate never writes to
-it, and reads it when the daemon starts, so restart that after a change. A number set there
-can't be changed with `desk-gate config`, and a client listed there can't be removed with it.
+They are all in `/etc/desk-gate/desk-gate.toml`. A change is written there, and your comments
+and the rest of the file are left as they were. You can edit the file too: restart desk-gate
+to have it read. For a config manager, `desk-gate config add` and `set` do nothing when it is
+so already, so they can be run every time, and what others added is kept.
 
-
-The daemon runs as the `desk-gate` user and must be able to read
-`/etc/desk-gate/desk-gate.toml`: mode `0644`, or group `desk-gate` and mode `0640`. A setting
-it doesn't know is an error that names the line, so a misspelling is noticed.
+The daemon runs as the `desk-gate` user and must be able to read the file: mode `0644`, or
+group `desk-gate` and mode `0640`. A setting it doesn't know is an error that names the line,
+so a misspelling is noticed.
 [`desk-gate.toml.example`](../desk-gate.toml.example) has every setting with its default.
 
 ---

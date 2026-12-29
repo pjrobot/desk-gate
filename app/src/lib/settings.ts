@@ -6,7 +6,6 @@ import type { DaemonSettings, List, NumberName } from "./protocol.ts";
 export interface Listed {
   list: List;
   value: string;
-  managed: boolean;
 }
 
 /** Machines first, then accounts, each in the daemon's order. */
@@ -15,7 +14,7 @@ export function clientsIn(settings: DaemonSettings): Listed[] {
 }
 
 export function listed(settings: DaemonSettings, list: List): Listed[] {
-  return settings[list].map((entry) => ({ list, ...entry }));
+  return settings[list].map((value) => ({ list, value }));
 }
 
 export type Typed = { list: List; value: string } | { error: string };

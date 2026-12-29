@@ -1,18 +1,12 @@
 //! The daemon's settings, as the window shows and changes them.
 //!
-//! Adding a client or a port only tightens the gate, so the daemon takes it
-//! from the person at the desk, and it goes over the socket like an override.
-//! Everything else needs an administrator. The app has no such rights and
-//! never gets them: it has the system ask for a password and run
-//! `desk-gate config` with them ([`crate::elevate`]), and the daemon decides
-//! as it would for anyone who typed that.
+//! Both go over the socket like an override, and the daemon takes a change
+//! from whoever it would take an override from.
 
 use desk_gate::clock::SystemZone;
 use desk_gate::protocol::{List, Number, Request, Response, Settings};
-use desk_gate::settings::in_range;
 use serde::{Deserialize, Serialize};
 
-use crate::elevate::{self, NotRun};
 use crate::gate::Gate;
 use crate::transport::{self, TransportError};
 
@@ -35,9 +29,19 @@ pub enum Change {
     },
 }
 
+impl From<Change> for Request {
+    fn from(change: Change) -> Self {
+        match change {
+            Change::Add { list, value } => Request::Add { list, value },
+            Change::Remove { list, value } => Request::Remove { list, value },
+            Change::Set { setting, value } => Request::Set { setting, value },
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Answer {
-    /// Why it was not done. Closing the password prompt is not an error.
+    /// Why it was not done, in the daemon's words where it answered.
     pub error: Option<String>,
     /// The settings now; absent when the daemon would not say.
     pub settings: Option<Settings>,
@@ -48,32 +52,9 @@ pub fn read() -> Answer {
     ask(&Request::Settings)
 }
 
-/// Makes `change`. This may wait for as long as a password prompt is open.
+/// Makes `change`.
 pub fn change(change: Change) -> Answer {
-    let args = match change {
-        Change::Add { list, value } => return ask(&Request::Add { list, value }),
-        Change::Remove { list, value } => ["remove".to_string(), list.name().to_string(), value],
-        Change::Set { setting, value } => {
-            // Before a password is asked for, not after.
-            if let Some(Err(error)) = value.map(|value| in_range(setting, value)) {
-                return Answer {
-                    error: Some(error),
-                    ..read()
-                };
-            }
-            let value = value.map_or_else(|| "default".to_string(), |value| value.to_string());
-            ["set".to_string(), setting.name().to_string(), value]
-        }
-    };
-    let error = match elevate::config(&args) {
-        Ok(()) | Err(NotRun::Dismissed) => None,
-        Err(NotRun::Failed(why)) => Some(why),
-    };
-    let now = read();
-    Answer {
-        error: error.or(now.error),
-        settings: now.settings,
-    }
+    ask(&change.into())
 }
 
 fn ask(request: &Request) -> Answer {
@@ -106,25 +87,21 @@ fn unanswered(error: TransportError, endpoint: &std::path::Path) -> Answer {
 
 #[cfg(test)]
 mod tests {
-    use desk_gate::protocol::{Entry, Origin, Value};
+    use desk_gate::protocol::Value;
 
     use super::*;
 
     fn settings() -> Settings {
-        let entry = |value: &str, managed| Entry {
-            value: value.to_string(),
-            managed,
-        };
-        let value = |value, from| Value { value, from };
+        let value = |value, default| Value { value, default };
         Settings {
             file: "/etc/desk-gate/desk-gate.toml".to_string(),
-            sources: vec![entry("192.0.2.10", true), entry("2001:db8::10", false)],
-            users: vec![entry("ci-runner", false)],
-            ports: vec![entry("11434", false)],
-            idle_minutes: value(10, Origin::Default),
-            drain_seconds: value(60, Origin::Daemon),
-            min_mem_available_mib: value(8192, Origin::File),
-            gpu_reset_cooldown_minutes: value(30, Origin::Default),
+            sources: vec!["192.0.2.10".to_string(), "2001:db8::10".to_string()],
+            users: vec!["ci-runner".to_string()],
+            ports: vec!["11434".to_string()],
+            idle_minutes: value(10, 10),
+            drain_seconds: value(60, 120),
+            min_mem_available_mib: value(8192, 8192),
+            gpu_reset_cooldown_minutes: value(30, 30),
         }
     }
 
@@ -140,7 +117,9 @@ mod tests {
         if std::env::var_os("DESK_GATE_WRITE_FIXTURES").is_some() {
             std::fs::write(path, &text).unwrap();
         }
-        assert_eq!(std::fs::read_to_string(path).unwrap(), text);
+        // By what it says: the window's formatter lays the file out its own way.
+        let read = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+        assert_eq!(read(&std::fs::read_to_string(path).unwrap()), read(&text));
     }
 
     #[test]
@@ -167,17 +146,5 @@ mod tests {
         let answer = answered(Response::error("root can't be gated"));
         assert_eq!(answer.error.as_deref(), Some("root can't be gated"));
         assert_eq!(answer.settings, None);
-    }
-
-    #[test]
-    fn a_number_out_of_range_is_refused_before_any_password() {
-        let answer = change(Change::Set {
-            setting: Number::IdleMinutes,
-            value: Some(0),
-        });
-        assert_eq!(
-            answer.error.as_deref(),
-            Some("idle_minutes must be from 1 to 1440")
-        );
     }
 }

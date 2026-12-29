@@ -8,7 +8,6 @@
 
 pub mod agents;
 pub mod console;
-pub mod elevate;
 pub mod identity;
 pub mod idle;
 pub mod pipe;

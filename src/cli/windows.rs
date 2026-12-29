@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use windows_sys::Win32::Foundation::ERROR_FAILED_SERVICE_CONTROLLER_CONNECT;
 
-use super::{CommandHelp, Wake, config_path, fail, misuse, run_dir, run_loop, settings_path};
+use super::{CommandHelp, Wake, config_path, fail, misuse, run_dir, run_loop};
 use crate::clock::{self, SystemZone};
 use crate::control::Control;
 use crate::daemon::{Backends, Daemon, Settings};
@@ -58,26 +58,23 @@ fn needs_elevation(what: &str) -> Option<ExitCode> {
     }
 }
 
-/// The settings, from the administrator's file and the daemon's own. Each is
-/// used only if the system or an administrator owns it: they say who is
-/// gated.
+/// The settings, from `desk-gate.toml`. It is used only if the system or an
+/// administrator owns it: it says who is gated.
 fn settings() -> std::result::Result<Store, String> {
-    let (file, own) = (config_path(), settings_path());
-    for file in [&file, &own] {
-        match secure::trusted(file) {
-            Ok(Some(owner)) if !owner.trusted => {
-                return Err(format!(
-                    "{}: it belongs to {}, not to the system or the Administrators group, so an ordinary user may have written it and it is not used. Check what it says, then save it again from an elevated prompt",
-                    file.display(),
-                    owner.sid
-                ));
-            }
-            Ok(_) => {}
-            Err(e) => return Err(format!("{}: {e}", file.display())),
+    let file = config_path();
+    match secure::trusted(&file) {
+        Ok(Some(owner)) if !owner.trusted => {
+            return Err(format!(
+                "{}: it belongs to {}, not to the system or the Administrators group, so an ordinary user may have written it and it is not used. Check what it says, then save it again from an elevated prompt",
+                file.display(),
+                owner.sid
+            ));
         }
+        Ok(_) => {}
+        Err(e) => return Err(format!("{}: {e}", file.display())),
     }
     // Local users are not gated on Windows yet.
-    Store::load(file, own, Box::new(identity::resolve), false).map_err(|e| e.to_string())
+    Store::load(file, Box::new(identity::resolve), false).map_err(|e| e.to_string())
 }
 
 /// Makes the runtime directory, for administrators alone to change: the
@@ -550,9 +547,8 @@ pub(super) fn probe(command: &CommandHelp, idle_seconds: Option<&String>) -> Exi
                 config, missing, ..
             } = store.effective();
             println!(
-                "config: {} and {} (clients: {})",
+                "config: {} (clients: {})",
                 config_path().display(),
-                settings_path().display(),
                 config.clients()
             );
             println!("users not found: {missing:?} (local users are not gated on Windows yet)");

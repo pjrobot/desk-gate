@@ -45,11 +45,10 @@ use crate::platform::linux::nft::NftEnforcer;
 use crate::platform::linux::{ProcMeminfo, idle, notify, own_uid};
 #[cfg(not(windows))]
 use crate::platform::{Enforcer, GpuFaultProbe, MemoryProbe, close_or_reload};
-use crate::protocol::{self, List, Number, Origin, Request, Response};
+use crate::protocol::{self, List, Number, Request, Response};
 use crate::server::{self, Client};
 #[cfg(not(windows))]
 use crate::session;
-use crate::settings;
 #[cfg(not(windows))]
 use crate::settings::{Effective, Store};
 use crate::state::{NOT_RUNNING, State};
@@ -67,10 +66,10 @@ pub struct CommandHelp {
 }
 
 macro_rules! config_detail {
-    ($file:literal, $own:literal, $administrator:literal) => {
+    ($file:literal) => {
         concat!(
             "\
-Shows the settings and where each comes from, or asks the daemon to change
+Shows the settings, or asks the daemon to change
 one. A change is in force when the command returns, without a restart, and
 stays after one.
 
@@ -84,36 +83,22 @@ stays after one.
 
 LIST is sources, users or ports. The numbers that can be set are
 idle_minutes, drain_seconds, min_mem_available_mib and
-gpu_reset_cooldown_minutes. The user at the desk may add, as that only
-tightens the gate. Removing and setting need ",
-            $administrator,
-            ".
-A gated user may change nothing, and neither root nor the user at the desk
-can be gated.
+gpu_reset_cooldown_minutes. The user at the desk may change them, and so
+may root. A gated user may change nothing, and neither root nor the user at
+the desk can be gated.
 
+A change is written into
 ",
             $file,
-            " comes first and is never written to:
-what it sets can't be changed or removed here, and what is added here is
-gated as well as what it lists. What is changed here is kept in
-",
-            $own,
-            ".
+            ",
+and the rest of that file is left as it was.
 With --json the settings are printed as one JSON object.
 "
         )
     };
 }
-const CONFIG_DETAIL: &str = config_detail!(
-    "/etc/desk-gate/desk-gate.toml",
-    "/var/lib/desk-gate/settings.toml",
-    "root (sudo)"
-);
-const CONFIG_DETAIL_WINDOWS: &str = config_detail!(
-    "C:\\ProgramData\\desk-gate\\desk-gate.toml",
-    "C:\\ProgramData\\desk-gate\\settings.toml",
-    "an elevated prompt"
-);
+const CONFIG_DETAIL: &str = config_detail!("/etc/desk-gate/desk-gate.toml");
+const CONFIG_DETAIL_WINDOWS: &str = config_detail!("C:\\ProgramData\\desk-gate\\desk-gate.toml");
 
 /// Every command, in the order `desk-gate help` lists them. The shell
 /// completions are checked against this table.
@@ -504,19 +489,6 @@ fn config_path() -> PathBuf {
     std::env::var_os("DESK_GATE_CONFIG").map_or_else(default, PathBuf::from)
 }
 
-/// Where the daemon keeps the settings changed through it. A runtime
-/// directory of a test's choosing holds this file too, so that no test meets
-/// the real one.
-fn settings_path() -> PathBuf {
-    #[cfg(not(windows))]
-    let default = || PathBuf::from("/var/lib/desk-gate");
-    #[cfg(windows)]
-    let default = crate::platform::windows::data_dir;
-    std::env::var_os("DESK_GATE_RUN")
-        .map_or_else(default, PathBuf::from)
-        .join(settings::FILE)
-}
-
 fn fail(message: impl std::fmt::Display) -> ExitCode {
     eprintln!("desk-gate: {message}");
     ExitCode::FAILURE
@@ -677,25 +649,17 @@ fn print_json(status: Option<crate::protocol::Status>) {
 fn refusal(error: &str) -> String {
     let next = match error {
         #[cfg(windows)]
-        control::NOT_THE_DESK => {
+        control::NOT_THE_DESK | control::NOT_THE_DESK_SETTINGS => {
             ": run it as the user logged in at the desk, or from an elevated prompt"
         }
         #[cfg(windows)]
         control::GATED => ": use an account that is not in `users`",
         #[cfg(not(windows))]
-        control::NOT_THE_DESK => ": run it as the user logged in at the desk, or with sudo",
-        #[cfg(not(windows))]
-        control::GATED => ": use an account that is not in `users`, or sudo",
-        #[cfg(windows)]
-        control::NOT_AN_ADMINISTRATOR => ": run it from an elevated prompt",
-        #[cfg(windows)]
-        control::NOT_THE_DESK_TO_ADD => {
-            ": run it as the user logged in at the desk, or from an elevated prompt"
+        control::NOT_THE_DESK | control::NOT_THE_DESK_SETTINGS => {
+            ": run it as the user logged in at the desk, or with sudo"
         }
         #[cfg(not(windows))]
-        control::NOT_AN_ADMINISTRATOR => ": run it with sudo",
-        #[cfg(not(windows))]
-        control::NOT_THE_DESK_TO_ADD => ": run it as the user logged in at the desk, or with sudo",
+        control::GATED => ": use an account that is not in `users`, or sudo",
         control::NO_STATE => ": the daemon has only just started; try again in a moment",
         _ => "",
     };
@@ -934,7 +898,7 @@ fn one_setting(settings: &protocol::Settings, name: &str) -> String {
     let mut text = String::new();
     for list in List::ALL.into_iter().filter(|list| list.name() == name) {
         for entry in settings.list(list) {
-            let _ = writeln!(text, "{}", entry.value);
+            let _ = writeln!(text, "{entry}");
         }
     }
     for number in Number::ALL.into_iter().filter(|n| n.name() == name) {
@@ -946,39 +910,30 @@ fn one_setting(settings: &protocol::Settings, name: &str) -> String {
 fn all_settings(settings: &protocol::Settings) -> String {
     let mut text = String::new();
     for list in List::ALL {
-        let entries: Vec<String> = settings
-            .list(list)
-            .iter()
-            .map(|entry| format!("{}{}", entry.value, if entry.managed { "*" } else { "" }))
-            .collect();
-        let entries = if entries.is_empty() {
-            "(none)".to_string()
-        } else {
-            entries.join(" ")
+        let entries = match settings.list(list) {
+            [] => "(none)".to_string(),
+            entries => entries.join(" "),
         };
         let _ = writeln!(text, "{:<27} {entries}", list.name());
     }
     for number in Number::ALL {
         let value = settings.number(number);
-        let from = match value.from {
-            Origin::File => "*",
-            Origin::Default => " (default)",
-            Origin::Daemon => "",
+        let from = if value.value == value.default {
+            " (default)"
+        } else {
+            ""
         };
         let _ = writeln!(text, "{:<27} {}{from}", number.name(), value.value);
     }
-    if text.contains('*') {
-        let _ = writeln!(text, "\n* set in {}: change it there", settings.file);
-    }
+    let _ = writeln!(text, "\nin {}", settings.file);
     text
 }
 
 #[cfg(not(windows))]
-/// The settings, from both files.
+/// The settings, from `desk-gate.toml`.
 fn store() -> Result<Store, config::ConfigError> {
     Store::load(
         config_path(),
-        settings_path(),
         Box::new(|users| {
             let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
             let missing = users
@@ -1372,9 +1327,8 @@ fn probe(command: &CommandHelp, idle_seconds: Option<&String>) -> ExitCode {
             ..
         }) => {
             println!(
-                "config: {} and {} (clients: {})",
+                "config: {} (clients: {})",
                 config_path().display(),
-                settings_path().display(),
                 config.clients()
             );
             println!("gated uids: {:?}; users not found: {missing:?}", gate.uids);

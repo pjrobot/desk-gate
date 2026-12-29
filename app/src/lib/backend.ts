@@ -28,7 +28,7 @@ export interface Backend {
   appInfo(): Promise<AppInfo>;
   /** The daemon's settings. */
   settings(): Promise<SettingsAnswer>;
-  /** Changes one of them. All but adding may wait while the system asks for a password. */
+  /** Changes one of them. A refusal comes back as `error`. */
   changeSettings(change: SettingsChange): Promise<SettingsAnswer>;
   /** Called with every change the shell sees. */
   onChange(handler: (state: AppState) => void): Promise<Unlisten>;

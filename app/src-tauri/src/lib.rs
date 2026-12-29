@@ -4,17 +4,14 @@
 //! It is a client of the daemon and nothing more. It holds no privileges and
 //! never touches the firewall; it asks the daemon over the same socket as the
 //! CLI, and the daemon decides what this user may do. A refusal is shown in
-//! the daemon's own words. For a change that only an administrator may make,
-//! the system asks for a password and runs the CLI.
+//! the daemon's own words.
 //!
 //! - [`transport`]: the one place that knows how the daemon is reached.
 //! - [`gate`]: what the app knows about the gate, as plain values.
-//! - [`settings`], [`elevate`]: the daemon's settings, and the changes that
-//!   need an administrator.
+//! - [`settings`]: the daemon's settings, and changing them.
 //! - [`menu_text`]: the words in the tray's menu.
 //! - [`tray`], [`window`], [`poller`]: the parts that touch the desktop.
 
-pub mod elevate;
 pub mod gate;
 pub mod menu_text;
 pub mod poller;
@@ -143,18 +140,12 @@ fn settings() -> settings::Answer {
     settings::read()
 }
 
-/// On a thread of its own: it waits for as long as a password prompt is open.
-#[tauri::command]
-async fn change_settings(
-    app: AppHandle,
-    change: settings::Change,
-) -> Result<settings::Answer, String> {
-    let answer = tauri::async_runtime::spawn_blocking(move || settings::change(change))
-        .await
-        .map_err(|e| e.to_string())?;
+#[tauri::command(async)]
+fn change_settings(app: AppHandle, change: settings::Change) -> settings::Answer {
+    let answer = settings::change(change);
     // The status names the clients.
     poller::kick(&app);
-    Ok(answer)
+    answer
 }
 
 #[tauri::command]

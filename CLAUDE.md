@@ -100,9 +100,8 @@ Use it to check a desktop or distribution before claiming it in the README or in
   the decision: a pure function from the session, the override, memory, the last GPU fault and
   the time to allow or block and the reason. `src/daemon.rs` is one tick of the loop around it,
   generic over the backends and tested against fakes. `src/control.rs` is who may ask the
-  daemon for what. `src/settings.rs` puts the administrator's file and the daemon's own together,
-  and says what a change would make of them. `src/ruleset.rs` renders the nftables text. `src/state.rs`,
-  `src/protocol.rs` and `src/config.rs` are the formats.
+  daemon for what. `src/settings.rs` reads `desk-gate.toml` and writes changes into it.
+  `src/ruleset.rs` renders the nftables text. `src/state.rs`, `src/protocol.rs` and `src/config.rs` are the formats.
 - **What touches the machine is behind the traits in `src/platform/mod.rs`**: `Enforcer`,
   `SessionProbe`, `IdleSource`, `MemoryProbe`, `GpuFaultProbe`. `src/platform/linux/` holds
   Linux's implementations and `src/platform/windows/` Windows's. Another operating system is
@@ -319,14 +318,14 @@ publishes nothing.
 - **No agent means in use.** An unlocked session counts as idle only while that session's
   agent keeps saying so. A report that isn't repeated lapses, and so does one whose
   connection closes.
-- **`desk-gate.toml` always wins, and the daemon never writes to it.** What `desk-gate config` or an
-  app changes goes in the daemon's own `settings.toml` (`/var/lib/desk-gate`, on Windows
-  beside `desk-gate.toml`). A number the administrator's file sets can't be changed there, and
-  the lists are added together.
-- **Without an administrator a change may only tighten the gate.** The user at the desk may
-  add a client or a port, and nothing else (`Change::needs_administrator`). Root and the user
-  at the desk can't be gated, as nobody would be left to undo it. A new kind of change needs
-  an administrator unless it can never let anyone in.
+- **`desk-gate.toml` is the only settings file.** What `desk-gate config` or the app changes is
+  written into it by the daemon (`src/settings.rs`): the one value, with every comment and the
+  rest of the file as they were. The file is read again for each change, so what someone typed
+  there since is kept. On Linux the unit's `ExecStartPre=+` gives the daemon's group the
+  directory, and `ReadWritePaths=` opens it.
+- **The settings are changed by whoever may override**: the user at the desk, or root, and
+  nobody is asked for a password. A gated user may change nothing. Root and the user at the
+  desk can't be gated, as nobody would be left to undo it.
 - **A change is in force before it is kept.** The firewall takes the new gate, blocked, then the
   file is written, and only then does the daemon work to it. If either fails, the old gate goes
   back. Only the decision loop does this; the socket's threads hand it the change and wait.
@@ -354,12 +353,8 @@ publishes nothing.
   `src/daemon.rs`), never "everything it doesn't know": the directory is whatever
   `DESK_GATE_RUN` says.
 - **(Tray app) A client only.** It never touches the firewall, holds no privileges, and sends
-  the daemon nothing but `status`, `override`, `auto`, `settings` and `add`. Who may do what is
-  the daemon's decision; a refusal is shown in the daemon's words.
-- **(Tray app) An administrator's change goes through the system's prompt.** Removing a client
-  or changing a number runs `desk-gate config` through `pkexec` or User Account Control
-  (`elevate.rs`), by absolute path. The app never asks for, sees or keeps a password, and
-  never runs anything else that way.
+  the daemon nothing but `status`, `override`, `auto`, `settings`, `add`, `remove` and `set`. Who may
+  do what is the daemon's decision; a refusal is shown in the daemon's words.
 - **(Tray app) The protocol's types are not copied.** The shell uses the root crate's. The
   window's TypeScript describes the JSON, and the shared fixtures fail one side's tests when
   the other changes it. A new reason in `src/decide.rs` fails the shell's tests until it is

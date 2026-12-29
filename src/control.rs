@@ -7,9 +7,8 @@
 //!
 //! - anyone may ask for the status;
 //! - an idle report counts only from the user whose session is at the desk;
-//! - an override is taken only from that user or root;
-//! - so is a client or a port to gate as well, which only tightens the gate;
-//! - every other change to the settings is taken only from an administrator;
+//! - an override is taken only from that user or root, and so is a change to
+//!   the settings;
 //! - a gated user may do none of these, even if it is one of those.
 
 use std::collections::{HashMap, VecDeque};
@@ -38,9 +37,8 @@ const CHANGE_WAIT: Duration = Duration::from_secs(6);
 /// The refusals, as the daemon words them. The CLI adds what to do next.
 pub const NOT_THE_DESK: &str = "only the user at the desk, or root, may override the gate";
 pub const GATED: &str = "a gated user may not override the gate";
-pub const NOT_THE_DESK_TO_ADD: &str =
-    "only the user at the desk, or an administrator, may gate another client or port";
-pub const NOT_AN_ADMINISTRATOR: &str = "only an administrator may change this setting";
+pub const NOT_THE_DESK_SETTINGS: &str =
+    "only the user at the desk, or root, may change the settings";
 pub const GATED_SETTINGS: &str = "a gated user may not change the settings";
 pub const NO_STATE: &str = "no state yet";
 
@@ -48,9 +46,6 @@ pub const NO_STATE: &str = "no state yet";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Peer {
     pub uid: u32,
-    /// Root, or on Windows a process with an administrator's rights, whoever
-    /// is at the desk.
-    pub administrator: bool,
     /// Which connection, so its reports can be dropped when it closes.
     pub connection: u64,
 }
@@ -244,13 +239,8 @@ impl Control {
             if inner.gated_uids.contains(&peer.uid) {
                 return Response::error(GATED_SETTINGS);
             }
-            if !peer.administrator {
-                if change.needs_administrator() {
-                    return Response::error(NOT_AN_ADMINISTRATOR);
-                }
-                if !inner.may_override(peer.uid) {
-                    return Response::error(NOT_THE_DESK_TO_ADD);
-                }
+            if !inner.may_override(peer.uid) {
+                return Response::error(NOT_THE_DESK_SETTINGS);
             }
             inner.asked += 1;
             let id = inner.asked;
@@ -495,7 +485,6 @@ pub(crate) mod tests {
     fn peer(uid: u32) -> Peer {
         Peer {
             uid,
-            administrator: uid == 0,
             connection: u64::from(uid),
         }
     }
@@ -957,7 +946,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_desk_may_add_and_only_an_administrator_may_do_the_rest() {
+    fn the_desk_and_root_may_change_the_settings_and_nobody_else() {
         let dir = RunDir::new();
         let control = control(&dir);
         control.set_settings(settings(), 600, vec![GATED]);
@@ -971,20 +960,10 @@ pub(crate) mod tests {
             assert!(response.ok && made, "{request:?}: {response:?}");
             assert!(response.settings.is_some());
         };
-        let [add, remove, set] = changes();
-        // At the desk, with an administrator's rights: Windows only.
-        let elevated = Peer {
-            administrator: true,
-            ..peer(DESK)
-        };
-        allowed(peer(DESK), &add);
-        refused(peer(DESK), &remove, NOT_AN_ADMINISTRATOR);
-        refused(peer(DESK), &set, NOT_AN_ADMINISTRATOR);
-        refused(peer(4242), &add, NOT_THE_DESK_TO_ADD);
-        refused(peer(4242), &set, NOT_AN_ADMINISTRATOR);
-        for request in [&add, &remove, &set] {
+        for request in &changes() {
+            allowed(peer(DESK), request);
             allowed(peer(0), request);
-            allowed(elevated, request);
+            refused(peer(4242), request, NOT_THE_DESK_SETTINGS);
             refused(peer(GATED), request, GATED_SETTINGS);
         }
     }

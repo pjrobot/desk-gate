@@ -70,19 +70,13 @@ export type List = "sources" | "users" | "ports";
 export type NumberName =
   "idle_minutes" | "drain_seconds" | "min_mem_available_mib" | "gpu_reset_cooldown_minutes";
 
-export interface Entry {
-  value: string;
-  /** It is in the administrator's file, and can only be removed there. */
-  managed: boolean;
-}
-
 export interface NumberValue {
   value: number;
-  /** What set it: nothing, the administrator's file (which always wins), or the daemon. */
-  from: "default" | "file" | "daemon";
+  /** What it is when the file says nothing of it. */
+  default: number;
 }
 
-export type DaemonSettings = { file: string } & Record<List, Entry[]> &
+export type DaemonSettings = { file: string } & Record<List, string[]> &
   Record<NumberName, NumberValue>;
 
 export type SettingsChange =
@@ -90,7 +84,7 @@ export type SettingsChange =
   | { change: "set"; setting: NumberName; value: number | null };
 
 export interface SettingsAnswer {
-  /** Why it was not done. Closing the password prompt is not an error. */
+  /** Why it was not done, in the daemon's words where it answered. */
   error: string | null;
   settings: DaemonSettings | null;
 }

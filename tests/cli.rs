@@ -127,7 +127,6 @@ impl Desk {
         let run = desk.run.clone();
         let stop = Arc::clone(&desk.stop);
         let toml = run.join("desk-gate.toml");
-        let settings = run.join("settings.toml");
         std::fs::write(&toml, "sources = [\"192.0.2.10\"]\ndrain_seconds = 120\n").unwrap();
         let listener = server::bind(&run).unwrap();
         let (ready, is_ready) = mpsc::channel();
@@ -172,7 +171,6 @@ impl Desk {
             .with_store(
                 Store::load(
                     toml,
-                    settings,
                     Box::new(|users| (vec![947; users.len()], Vec::new())),
                     true,
                 )
@@ -688,51 +686,48 @@ fn an_agent_whose_program_was_replaced_ends_when_the_daemon_is_another_version()
 }
 
 #[test]
-fn config_shows_the_settings_and_where_they_come_from() {
+fn config_shows_the_settings() {
     let desk = Desk::with_a_daemon();
     let all = desk.gate(&["config"]);
     assert!(all.status.success(), "{}", stderr(&all));
     let all = stdout(&all);
     for line in [
-        "sources                     192.0.2.10*",
+        "sources                     192.0.2.10",
         "users                       (none)",
         "ports                       11434",
         "idle_minutes                10 (default)",
-        "drain_seconds               120*",
+        "drain_seconds               120 (default)",
     ] {
         assert!(all.contains(line), "{line:?} is not in:\n{all}");
     }
-    assert!(all.contains("desk-gate.toml: change it there"));
+    assert!(all.contains("desk-gate.toml"));
     assert_eq!(stdout(&desk.gate(&["config", "get", "ports"])), "11434");
     let json = desk.gate(&["config", "--json"]);
     let json: serde_json::Value = serde_json::from_str(&stdout(&json)).unwrap();
-    assert_eq!(json["sources"][0]["managed"], true);
-    assert_eq!(json["idle_minutes"]["from"], "default");
+    assert_eq!(json["sources"][0], "192.0.2.10");
+    assert_eq!(json["idle_minutes"]["default"], 10);
 }
 
-// The fake desk's user is this one, who on a CI runner may be root.
 #[test]
-fn config_adds_at_once_and_needs_an_administrator_for_the_rest() {
+fn config_changes_the_file_at_once_for_the_user_at_the_desk() {
     let desk = Desk::with_a_daemon();
-    let added = desk.gate(&["config", "add", "sources", "192.0.2.20"]);
-    assert!(added.status.success(), "{}", stderr(&added));
-    assert!(stdout(&desk.gate(&["status"])).contains("192.0.2.10 192.0.2.20"));
-    assert!(desk.file("settings.toml").unwrap().contains("192.0.2.20"));
+    let ok = |args: &[&str]| {
+        let output = desk.gate(args);
+        assert!(output.status.success(), "{args:?}: {}", stderr(&output));
+        stdout(&output)
+    };
+    ok(&["config", "add", "sources", "192.0.2.20"]);
+    assert!(ok(&["status"]).contains("192.0.2.10 192.0.2.20"));
+    ok(&["config", "remove", "sources", "192.0.2.10"]);
+    ok(&["config", "set", "idle_minutes", "20"]);
+    assert_eq!(ok(&["config", "get", "idle_minutes"]), "20");
+    assert_eq!(
+        desk.file("desk-gate.toml").unwrap().trim_end(),
+        "sources = [\"192.0.2.20\"]\ndrain_seconds = 120\nidle_minutes = 20"
+    );
     let bad = desk.gate(&["config", "add", "sources", "somewhere"]);
     assert_eq!(bad.status.code(), Some(1));
     assert!(stderr(&bad).contains("not an IPv4 or IPv6 address"));
-
-    let set = desk.gate(&["config", "set", "idle_minutes", "20"]);
-    let administrator = set.status.success();
-    if administrator {
-        let shown = desk.gate(&["config", "get", "idle_minutes"]);
-        assert_eq!(stdout(&shown), "20");
-    } else {
-        assert!(stderr(&set).contains("only an administrator"));
-        assert!(!desk.file("settings.toml").unwrap().contains("idle_minutes"));
-    }
-    #[cfg(target_os = "linux")]
-    assert_eq!(administrator, own_uid() == 0);
 }
 
 #[test]

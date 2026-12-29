@@ -2,43 +2,24 @@
   "error": null,
   "settings": {
     "file": "/etc/desk-gate/desk-gate.toml",
-    "sources": [
-      {
-        "value": "192.0.2.10",
-        "managed": true
-      },
-      {
-        "value": "2001:db8::10",
-        "managed": false
-      }
-    ],
-    "users": [
-      {
-        "value": "ci-runner",
-        "managed": false
-      }
-    ],
-    "ports": [
-      {
-        "value": "11434",
-        "managed": false
-      }
-    ],
+    "sources": ["192.0.2.10", "2001:db8::10"],
+    "users": ["ci-runner"],
+    "ports": ["11434"],
     "idle_minutes": {
       "value": 10,
-      "from": "default"
+      "default": 10
     },
     "drain_seconds": {
       "value": 60,
-      "from": "daemon"
+      "default": 120
     },
     "min_mem_available_mib": {
       "value": 8192,
-      "from": "file"
+      "default": 8192
     },
     "gpu_reset_cooldown_minutes": {
       "value": 30,
-      "from": "default"
+      "default": 30
     }
   }
 }

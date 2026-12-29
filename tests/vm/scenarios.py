@@ -157,15 +157,14 @@ class Run:
         self.check("unlocked: refused", wait_until(lambda: not self.vm.ungated_in(), AT_ONCE))
         denied = self.guest.gated_user_command("desk-gate config add ports 9")
         self.check("a gated account may change nothing", denied.returncode != 0, denied.stdout + denied.stderr)
-        if self.guest.sudo:
-            denied = self.vm.try_run(f"desk-gate config remove sources {machine.UNGATED}")
-            self.check("removing it takes an administrator", denied.returncode != 0 and not self.vm.ungated_in())
-        denied = self.vm.try_run(f"{self.guest.sudo}desk-gate config set idle_minutes 5")
-        self.check("a number of the config file can't be changed", denied.returncode != 0, denied.stdout)
-        self.vm.run(f"{self.guest.sudo}desk-gate config remove sources {machine.UNGATED}")
+        self.vm.run("desk-gate config set idle_minutes 5")
+        self.check("the change is in the config file, under what was there",
+                   self.guest.config() != CONFIG and "idle_minutes = 5" in self.guest.config(), self.guest.config())
+        self.vm.run("desk-gate config set idle_minutes 1")
+        self.vm.run(f"desk-gate config remove sources {machine.UNGATED}")
         self.check("removed: it gets in again", wait_until(self.vm.ungated_in, AT_ONCE))
         self.check("the daemon was not restarted", self.guest.daemon_pid() == before)
-        self.check("the config file is untouched", self.guest.config() == CONFIG)
+        self.check("all put back, the config file reads as it did", self.guest.config() == CONFIG, self.guest.config())
 
     def picture(self, name):
         """Keeps a picture of the screen, for a person to look at."""
@@ -225,7 +224,6 @@ class Run:
         """Gates a client in the window and takes it out again. The focus is on Automatic."""
         guest = self.guest
         self.check("before: a client nobody listed gets in", self.vm.ungated_in())
-        guest.make_administrator()
         for _ in range(7):  # Block, the five lengths, and the row that leads to the page
             self.vm.press("tab")
         self.vm.press("spc")
@@ -234,22 +232,14 @@ class Run:
         for letter in machine.UNGATED:
             self.vm.press("dot" if letter == "." else letter)
         self.vm.press("ret")
-        self.check("added in the window, with no password: refused at once",
+        self.check("added in the window: refused at once",
                    wait_until(lambda: not self.vm.ungated_in(), AT_ONCE))
         self.picture("app-added")
         self.vm.press("tab")
         self.vm.press("tab")  # past Add, to the button that removes it
         self.vm.press("spc")
-        time.sleep(4)
-        self.picture("app-prompt")
-        self.vm.press("esc")
-        time.sleep(2)
-        self.check("the system's prompt closed: still refused", not self.vm.ungated_in())
-        self.vm.press("spc")
-        time.sleep(4)
-        guest.approve()
-        self.check("removed, with an administrator's consent: it gets in", wait_until(self.vm.ungated_in, 10))
-        self.check("the config file is untouched", guest.config() == CONFIG)
+        self.check("removed in the window: it gets in", wait_until(self.vm.ungated_in, AT_ONCE))
+        self.check("the config file reads as it did", guest.config() == CONFIG, guest.config())
         self.picture("app-removed")
 
     def fails_closed(self):

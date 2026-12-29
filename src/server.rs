@@ -114,7 +114,6 @@ pub fn serve(listener: &UnixListener, control: &Arc<Control>, wake: Arc<dyn Fn()
         }
         let peer = Peer {
             uid,
-            administrator: uid == 0,
             connection: next_connection.fetch_add(1, Ordering::Relaxed),
         };
         let control = Arc::clone(control);
@@ -198,7 +197,6 @@ pub fn serve(listener: &Listener, control: &Arc<Control>, wake: Arc<dyn Fn() + S
                     // desk changes.
                     let peer = Peer {
                         uid: who.uid(),
-                        administrator: who.administrator,
                         connection,
                     };
                     if !answer(&stream, &line, peer, &control, wake.as_ref()) {

@@ -171,7 +171,6 @@ class Guest:
     slug, title, desktop = "windows-11", "Windows 11", "the Windows desktop"
     app_package = None  # the app is in the installer
     has_app = True
-    sudo = ""  # what comes over ssh is elevated already
     package = "desk-gate-windows-x86_64.msi"
     user = USER
     gates_accounts = False  # `users` are refused overrides here, and nothing else
@@ -382,13 +381,6 @@ class Guest:
             self.vm.press(key)
         time.sleep(4)
         self.vm.press("ret")
-
-    def make_administrator(self):
-        """The desk's user is one already."""
-
-    def approve(self):
-        """Answers User Account Control's prompt, which starts out on No."""
-        self.vm.press("alt", "y")
 
     def quit_app(self):
         self.vm.run("taskkill /F /IM desk-gate-tray.exe")

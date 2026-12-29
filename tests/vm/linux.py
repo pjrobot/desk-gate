@@ -70,7 +70,6 @@ class Guest:
     firewall_check = None  # shell that succeeds while the distribution's firewall is on
     user = USER
     gates_accounts = True
-    sudo = "sudo "
     has_app = False  # the tray app is a package of its own
     shuts_when_frozen = True  # the allow is the kernel's, and runs out by itself
 
@@ -266,16 +265,6 @@ power_state: {mode: poweroff, timeout: 60}
         for key in ("d", "e", "s", "k", "minus", "g", "a", "t", "e"):
             self.vm.press(key)
         time.sleep(3)
-        self.vm.press("ret")
-
-    def make_administrator(self):
-        """Puts the desk's user in the group whose members polkit asks for their own password,
-        as an installer does for the first user."""
-        self.vm.run("sudo usermod -aG \"$(getent group sudo wheel | head -n 1 | cut -d: -f1)\" " + USER)
-
-    def approve(self):
-        """Answers polkit's prompt."""
-        self.vm.type(PASSWORD)
         self.vm.press("ret")
 
     def in_tray(self):

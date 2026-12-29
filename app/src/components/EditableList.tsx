@@ -2,7 +2,6 @@ import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import type { SettingsChange } from "@/lib/protocol.ts";
 import type { Listed, Typed } from "@/lib/settings.ts";
 import { Button } from "./Button.tsx";
-import { Lock, LockNote } from "./Lock.tsx";
 
 /** Makes a change and says why it was not made, or null. */
 export type OnChange = (change: SettingsChange) => Promise<string | null>;
@@ -16,7 +15,6 @@ export function EditableList({
   hint,
   empty,
   entries,
-  file,
   busy,
   read,
   before,
@@ -29,7 +27,6 @@ export function EditableList({
   hint: string;
   empty: string;
   entries: Listed[];
-  file: string;
   busy: boolean;
   read: (text: string) => Typed;
   before?: (entry: Listed) => ReactNode;
@@ -38,7 +35,6 @@ export function EditableList({
 }) {
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
-  const [removing, setRemoving] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const id = useId();
   const noteId = useId();
@@ -58,9 +54,7 @@ export function EditableList({
   const remove = async ({ list, value }: Listed, button: HTMLElement) => {
     if (busy) return;
     setProblem(null);
-    setRemoving(true);
     setProblem(await onChange({ change: "remove", list, value }));
-    setRemoving(false);
     // Its button goes with an entry: on to what is always there.
     requestAnimationFrame(() => button.isConnected || field.current?.focus());
   };
@@ -112,42 +106,28 @@ export function EditableList({
               {before?.(entry)}
               <span className="min-w-0 flex-1 break-all">{entry.value}</span>
               {after?.(entry)}
-              <span className="flex w-8 shrink-0 justify-center">
-                {entry.managed ? (
-                  <Lock file={file} />
-                ) : (
-                  <Button
-                    className="size-7 min-h-7"
-                    aria-label={`Remove ${entry.value}`}
-                    title={`Remove ${entry.value}`}
-                    // Not `disabled`, which would drop the focus while the password is asked for.
-                    aria-disabled={busy}
-                    onClick={(event) => remove(entry, event.currentTarget)}
-                  >
-                    <svg
-                      viewBox="0 0 7 7"
-                      aria-hidden="true"
-                      focusable="false"
-                      shapeRendering="crispEdges"
-                      className="size-3 fill-fg"
-                    >
-                      <path d="M0 0h2v1h1v1h1v-1h1v-1h2v2h-1v1h-1v1h1v1h1v2h-2v-1h-1v-1h-1v1h-1v1h-2v-2h1v-1h1v-1h-1v-1h-1z" />
-                    </svg>
-                  </Button>
-                )}
-              </span>
+              <Button
+                className="size-7 min-h-7"
+                aria-label={`Remove ${entry.value}`}
+                title={`Remove ${entry.value}`}
+                // Not `disabled`, which would drop the focus while the daemon makes the change.
+                aria-disabled={busy}
+                onClick={(event) => remove(entry, event.currentTarget)}
+              >
+                <svg
+                  viewBox="0 0 7 7"
+                  aria-hidden="true"
+                  focusable="false"
+                  shapeRendering="crispEdges"
+                  className="size-3 fill-fg"
+                >
+                  <path d="M0 0h2v1h1v1h1v-1h1v-1h2v2h-1v1h-1v1h1v1h1v2h-2v-1h-1v-1h-1v1h-1v1h-2v-2h1v-1h1v-1h-1v-1h-1z" />
+                </svg>
+              </Button>
             </li>
           ))}
         </ul>
       )}
-      <div className="mt-auto flex flex-col gap-1 pb-1">
-        {entries.some((entry) => entry.managed) && <LockNote file={file} />}
-        <p aria-live="polite" className="text-xs text-muted">
-          {removing
-            ? "Waiting for the password…"
-            : "Removing asks for an administrator's password."}
-        </p>
-      </div>
     </>
   );
 }

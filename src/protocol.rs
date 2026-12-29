@@ -30,15 +30,14 @@ pub enum Request {
     /// An agent's report. It is repeated while it holds: a report the daemon
     /// has not heard again for a while stops counting.
     Idle { idle: bool },
-    /// The settings a person can change, and where each comes from.
+    /// The settings a person can change.
     Settings,
-    /// Gate one more client, or gate one more port. The one change that needs
-    /// no administrator: it can only tighten the gate.
+    /// Gate one more client, or one more port. This and the two below are for
+    /// whoever may override: the user at the desk, or root.
     Add { list: List, value: String },
-    /// Take one out again. Administrators only.
+    /// Take one out again.
     Remove { list: List, value: String },
-    /// Change a number; without `value`, back to the default. Administrators
-    /// only.
+    /// Change a number; without `value`, back to the default.
     Set {
         setting: Number,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -101,11 +100,11 @@ impl Number {
 /// The settings in force, as `settings` and every change answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
-    /// The administrator's file, whose values can't be changed here.
+    /// The file they are in: `desk-gate.toml`, by its full path.
     pub file: String,
-    pub sources: Vec<Entry>,
-    pub users: Vec<Entry>,
-    pub ports: Vec<Entry>,
+    pub sources: Vec<String>,
+    pub users: Vec<String>,
+    pub ports: Vec<String>,
     pub idle_minutes: Value,
     pub drain_seconds: Value,
     pub min_mem_available_mib: Value,
@@ -113,7 +112,7 @@ pub struct Settings {
 }
 
 impl Settings {
-    pub fn list(&self, list: List) -> &[Entry] {
+    pub fn list(&self, list: List) -> &[String] {
         match list {
             List::Sources => &self.sources,
             List::Users => &self.users,
@@ -131,30 +130,11 @@ impl Settings {
     }
 }
 
-/// One entry of a list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Entry {
-    pub value: String,
-    /// It is in the administrator's file, and can only be removed there.
-    pub managed: bool,
-}
-
-/// One number, and what set it.
+/// One number, and what it is when the file says nothing of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Value {
     pub value: u64,
-    pub from: Origin,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Origin {
-    /// Nothing set it.
-    Default,
-    /// The administrator's file, which always wins.
-    File,
-    /// `desk-gate config`, or an app.
-    Daemon,
+    pub default: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
