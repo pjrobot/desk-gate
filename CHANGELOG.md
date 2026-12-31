@@ -3,6 +3,12 @@
 The release candidates' notes are on the
 [releases page](https://github.com/pjrobot/desk-gate/releases).
 
+## 0.2.2 (unreleased)
+
+- Security: the D-Bus library is updated for
+  [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740), through which another
+  program on the same machine could cut desk-gate off from D-Bus or use up its memory.
+
 ## 0.2.1 (2026-12-29)
 
 - The tray app starts when you log in. "Start in the tray when I log in" in its settings turns
