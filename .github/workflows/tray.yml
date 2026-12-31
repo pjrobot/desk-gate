@@ -26,7 +26,9 @@ jobs:
         run: test "$(node --version)" = "v$(cat app/.node-version)"
 
       - name: Enable the pinned pnpm
-        run: corepack enable
+        run: |
+          npm install --global corepack@0.37.0
+          corepack enable
 
       - name: Install the webview's development packages
         run: scripts/install-webview-deps.sh
