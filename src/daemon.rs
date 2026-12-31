@@ -10,13 +10,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::clock::LocalTime;
-use crate::control::Control;
+use crate::control::{Asked, Control};
 use crate::decide::{Decision, Desk, Inputs, Limits, Reason, Session, Verdict, decide, desk_alone};
 use crate::gpu;
 use crate::platform::{BackendError, Enforcer, GpuFaultProbe, MemoryProbe, Result, SessionProbe};
 use crate::protocol::{DeskStatus, GpuFault, Status};
+use crate::settings::{Change, Store};
 use crate::state::{STOPPED, State};
 
+/// What the daemon works to. With a [`Store`] these are its settings, and
+/// change with them.
 pub struct Settings {
     pub limits: Limits,
     pub drain_seconds: u64,
@@ -39,6 +42,14 @@ pub struct Daemon<E, S, M, G> {
     backends: Backends<E, S, M, G>,
     settings: Settings,
     control: Arc<Control>,
+    /// The settings files. Without them nothing can be changed.
+    store: Option<Store>,
+    /// When the table was last put in place for another gate. Its clients'
+    /// connections get the whole drain time from then.
+    regated: u64,
+    /// What came of the changes made in this pass. Whoever asked hears it
+    /// once the pass is over and `status` shows the change.
+    answers: Vec<(Asked, std::result::Result<(), String>)>,
     time: Box<dyn LocalTime>,
     /// Where the log lines go; the journal, through stdout.
     say: Box<dyn FnMut(&str)>,
@@ -74,6 +85,9 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
             backends,
             settings,
             control,
+            store: None,
+            regated: 0,
+            answers: Vec::new(),
             time,
             say,
             last: None,
@@ -88,6 +102,106 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
         }
     }
 
+    /// Works to `store`'s settings, and lets them be changed.
+    pub fn with_store(mut self, store: Store) -> Self {
+        self.store = Some(store);
+        self.adopt();
+        self
+    }
+
+    /// Takes over the store's settings, whatever they now are.
+    fn adopt(&mut self) {
+        let Some(store) = &self.store else { return };
+        let effective = store.effective();
+        self.settings.limits = effective.config.limits();
+        self.settings.drain_seconds = effective.config.drain_seconds;
+        self.settings.clients = effective.config.clients();
+        self.control.set_settings(
+            store.view(),
+            effective.config.idle_minutes.saturating_mul(60),
+            effective.gated,
+        );
+    }
+
+    /// Makes the changes that have been asked for, one by one. An error means
+    /// the enforcement could not be put right.
+    fn make_changes(&mut self, desk: Option<Option<u32>>, now: u64) -> Result<()> {
+        while let Some(asked) = self.control.next_change() {
+            let outcome = match self.make_change(&asked.change, desk, now) {
+                Ok(outcome) => outcome,
+                Err(e) => {
+                    self.answers.push((asked, Ok(())));
+                    return Err(e);
+                }
+            };
+            match &outcome {
+                Ok(true) => (self.say)(&format!(
+                    "settings changed by uid {}: {}",
+                    asked.uid, asked.change
+                )),
+                Ok(false) => {}
+                Err(why) => (self.say)(&format!(
+                    "settings not changed for uid {} ({}): {why}",
+                    asked.uid, asked.change
+                )),
+            }
+            self.answers.push((asked, outcome.map(|_| ())));
+        }
+        Ok(())
+    }
+
+    /// One change: the gate first, then the file, then what the daemon works
+    /// to. A gate the firewall won't take, or a file that can't be written,
+    /// leaves everything as it was. True if something changed.
+    fn make_change(
+        &mut self,
+        change: &Change,
+        desk: Option<Option<u32>>,
+        now: u64,
+    ) -> Result<std::result::Result<bool, String>> {
+        let Some(store) = &mut self.store else {
+            return Ok(Err("this daemon's settings can't be changed".to_string()));
+        };
+        let edit = match store.changed(change, desk) {
+            Ok(Some(edit)) => edit,
+            Ok(None) => return Ok(Ok(false)),
+            Err(why) => return Ok(Err(why)),
+        };
+        let before = store.effective().gate;
+        let after = store.effective_with(&edit).gate;
+        let regate = before != after;
+        let enforcer = &mut self.backends.enforcer;
+        if regate {
+            self.regated = now;
+        }
+        let kept = if regate
+            && let Err(e) = enforcer
+                .regate(after)
+                .and_then(|()| enforcer.load_blocked())
+        {
+            Err(format!("the firewall would not take it ({e})"))
+        } else {
+            store.keep(edit)
+        };
+        if let Err(why) = kept {
+            if regate {
+                enforcer.regate(before)?;
+                enforcer.load_blocked()?;
+            }
+            return Ok(Err(format!("{why}; nothing was changed")));
+        }
+        self.adopt();
+        Ok(Ok(true))
+    }
+
+    /// What is left of the time the clients' connections are given: from the
+    /// block, or from when the table was put in place for another gate, if
+    /// that was later.
+    fn drain_left(&self, now: u64) -> u64 {
+        let held = now.saturating_sub(self.since.max(self.regated));
+        self.settings.drain_seconds.saturating_sub(held)
+    }
+
     /// Puts the enforcement in place, blocked, before anything is decided.
     pub fn start(&mut self) -> Result<()> {
         self.backends.enforcer.load_blocked()
@@ -96,6 +210,18 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
     /// One pass. An error means the enforcement could not be put right, and
     /// the daemon should stop: restarting is how it retries.
     pub fn tick(&mut self, now: u64) -> Result<()> {
+        let done = self.pass(now);
+        for (asked, outcome) in std::mem::take(&mut self.answers) {
+            let outcome = match &done {
+                Ok(()) => outcome,
+                Err(e) => Err(format!("the gate failed: {e}")),
+            };
+            self.control.answer_change(&asked, outcome);
+        }
+        done
+    }
+
+    fn pass(&mut self, now: u64) -> Result<()> {
         match self.backends.gpu.last_fault() {
             Ok(seen) => {
                 self.gpu_warned = false;
@@ -123,6 +249,13 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
                 Err(e)
             }
         };
+        self.make_changes(
+            session
+                .as_ref()
+                .ok()
+                .map(|desk| desk.as_ref().map(|desk| desk.uid)),
+            now,
+        )?;
         let view = self.control.begin_tick(
             session
                 .as_ref()
@@ -183,8 +316,7 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
                 }
             }
             Verdict::Block => {
-                let held = now.saturating_sub(self.since);
-                let drain_left = self.settings.drain_seconds.saturating_sub(held);
+                let drain_left = self.drain_left(now);
                 self.enforce(Action::Close(Duration::from_secs(drain_left)))?;
                 if changed {
                     (self.say)(&format!("clients blocked: {reason}"));
@@ -261,10 +393,7 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
     /// connections keep whatever drain time they had left.
     pub fn stop(&mut self, now: u64) {
         let drain_left = match self.last {
-            Some((Verdict::Block, _)) => {
-                let held = now.saturating_sub(self.since);
-                self.settings.drain_seconds.saturating_sub(held)
-            }
+            Some((Verdict::Block, _)) => self.drain_left(now),
             _ => self.settings.drain_seconds,
         };
         if let Err(e) = self
@@ -385,6 +514,7 @@ mod tests {
     use crate::control::tests::RunDir;
     use crate::control::{Control, Peer};
     use crate::protocol::Request;
+    use crate::ruleset::Gate;
     use crate::session::DeskSession;
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -416,6 +546,14 @@ mod tests {
             if world.fail_load {
                 return Err(BackendError::new("nft: Operation not permitted"));
             }
+            Ok(())
+        }
+
+        fn regate(&mut self, gate: Gate) -> Result<()> {
+            self.0
+                .borrow_mut()
+                .calls
+                .push(format!("gate {:?} {:?}", gate.v4, gate.ports));
             Ok(())
         }
 
@@ -995,5 +1133,155 @@ mod tests {
         said.clear();
         tidy(&run.0, &mut |line| said.push(line.to_string()));
         assert!(said.is_empty(), "{said:?}");
+    }
+
+    /// A rig that works to a store: `desk-gate.toml` gates 192.0.2.10.
+    fn rig_with_store() -> Rig {
+        let dir = RunDir::new();
+        let store = crate::settings::tests::store(&dir, "sources = [\"192.0.2.10\"]\n");
+        let mut rig = Rig::with(dir, |_| ());
+        rig.daemon = rig.daemon.with_store(store);
+        rig
+    }
+
+    fn ask(rig: &mut Rig, request: &Request, now: u64) -> crate::protocol::Response {
+        let root = Peer {
+            uid: 0,
+            connection: 3,
+        };
+        let control = Arc::clone(&rig.control);
+        let daemon = RefCell::new(&mut rig.daemon);
+        control.handle(request, root, now, &|| {
+            daemon.borrow_mut().tick(now).unwrap();
+        })
+    }
+
+    fn add(value: &str) -> Request {
+        Request::Add {
+            list: crate::protocol::List::Sources,
+            value: value.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_change_is_answered_once_the_status_shows_it() {
+        let mut rig = rig_with_store();
+        rig.in_use();
+        rig.tick(NOW);
+        let root = Peer {
+            uid: 0,
+            connection: 3,
+        };
+        let control = Arc::clone(&rig.control);
+        let daemon = RefCell::new(&mut rig.daemon);
+        let response = control.handle(&add("192.0.2.20"), root, NOW + 1, &|| {
+            let mut daemon = daemon.borrow_mut();
+            daemon.pass(NOW + 1).unwrap();
+            // The pass is over, so `status` names the client, and nobody has
+            // been answered before that.
+            assert_eq!(daemon.answers.len(), 1);
+            daemon.tick(NOW + 1).unwrap();
+            assert!(daemon.answers.is_empty());
+        });
+        assert!(response.ok, "{response:?}");
+    }
+
+    #[test]
+    fn a_client_added_while_blocked_gets_the_drain_time_from_then() {
+        let mut rig = rig_with_store();
+        rig.in_use();
+        rig.tick(NOW);
+        rig.tick(NOW + 500);
+        assert_eq!(rig.calls(), ["close 120", "close 0"]);
+        let response = ask(&mut rig, &add("192.0.2.20"), NOW + 501);
+        assert!(response.ok, "{response:?}");
+        rig.tick(NOW + 511);
+        assert_eq!(
+            rig.calls(),
+            [
+                "gate [192.0.2.10, 192.0.2.20] [11434]",
+                "load",
+                "close 120",
+                "close 110"
+            ]
+        );
+        // The verdict did not change with it.
+        assert_eq!(rig.state(), format!("blocked {NOW} session 2 in use\n"));
+        let status = ask(&mut rig, &Request::Status, NOW + 511).status.unwrap();
+        assert_eq!(status.clients, "192.0.2.10 192.0.2.20");
+        assert!(
+            rig.log().contains(
+                &"settings changed by uid 0: \"192.0.2.20\" added to sources".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_client_added_while_open_leaves_the_gate_open() {
+        let mut rig = rig_with_store();
+        rig.tick(NOW);
+        rig.calls();
+        assert!(ask(&mut rig, &add("192.0.2.20"), NOW + 1).ok);
+        assert_eq!(
+            rig.calls(),
+            ["gate [192.0.2.10, 192.0.2.20] [11434]", "load", "open"]
+        );
+    }
+
+    #[test]
+    fn a_gate_that_cannot_be_kept_is_put_back() {
+        let mut rig = rig_with_store();
+        rig.tick(NOW);
+        rig.calls();
+        // Where the file is written first, something is in the way.
+        std::fs::create_dir(rig.dir.0.join("desk-gate.toml.tmp")).unwrap();
+        let response = ask(&mut rig, &add("192.0.2.20"), NOW + 1);
+        assert!(response.error.unwrap().contains("nothing was changed"));
+        assert_eq!(
+            rig.calls(),
+            [
+                "gate [192.0.2.10, 192.0.2.20] [11434]",
+                "load",
+                "gate [192.0.2.10] [11434]",
+                "load",
+                "open"
+            ]
+        );
+        let settings = ask(&mut rig, &Request::Settings, NOW + 2).settings.unwrap();
+        assert_eq!(settings.sources.len(), 1);
+    }
+
+    #[test]
+    fn a_firewall_that_takes_neither_gate_stops_the_daemon() {
+        let mut rig = rig_with_store();
+        rig.tick(NOW);
+        rig.world.borrow_mut().fail_load = true;
+        let control = Arc::clone(&rig.control);
+        let failed = std::cell::Cell::new(false);
+        let daemon = RefCell::new(&mut rig.daemon);
+        let root = Peer {
+            uid: 0,
+            connection: 3,
+        };
+        let response = control.handle(&add("192.0.2.20"), root, NOW + 1, &|| {
+            failed.set(daemon.borrow_mut().tick(NOW + 1).is_err());
+        });
+        assert!(failed.get() && !response.ok);
+        let file = std::fs::read_to_string(rig.dir.0.join("desk-gate.toml")).unwrap();
+        assert!(!file.contains("192.0.2.20"));
+    }
+
+    #[test]
+    fn a_number_is_in_force_at_once_and_leaves_the_firewall_alone() {
+        let mut rig = rig_with_store();
+        rig.tick(NOW);
+        rig.calls();
+        let floor = Request::Set {
+            setting: crate::protocol::Number::MinMemAvailableMib,
+            value: Some(40_000),
+        };
+        assert!(ask(&mut rig, &floor, NOW + 1).ok);
+        assert!(rig.state().contains("available memory below 40000 MiB"));
+        assert_eq!(rig.calls(), ["close 120"]);
     }
 }

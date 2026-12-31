@@ -1,0 +1,17 @@
+#!/bin/sh
+#MISE description="Build the tray app and its packages into target/dist, beside desk-gate's (Linux)"
+# Run it after `dist`, which empties target/dist. It builds for this machine's
+# architecture, and needs what building the app needs (see check-app), and
+# nfpm. The program needs a glibc at least as new as this machine's symbols:
+# a release is built on Debian 12 (.github/workflows/tray.yml) so that it
+# runs on older systems too.
+set -eu
+cd "$(dirname "$0")/.."
+(
+    cd app
+    pnpm install --frozen-lockfile
+    pnpm tauri build --no-bundle -- --locked
+)
+mkdir -p target/dist
+scripts/package-tray.sh "${CARGO_TARGET_DIR:-app/src-tauri/target}/release/desk-gate-tray" \
+    "$(uname -m)" target/dist

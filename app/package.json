@@ -1,6 +1,6 @@
 {
   "name": "desk-gate-tray",
-  "version": "0.2.0-alpha.1",
+  "version": "0.2.1",
   "private": true,
   "description": "The desk-gate tray app: shows the gate's state and lets the person at the desk override it",
   "license": "MIT",
@@ -23,7 +23,6 @@
   "dependencies": {
     "@fontsource/bitter": "^6.0.1",
     "@tauri-apps/api": "^2.13.0",
-    "@tauri-apps/plugin-autostart": "^2.7.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

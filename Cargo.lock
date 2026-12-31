@@ -55,7 +55,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "desk-gate"
-version = "0.2.0-rc.8"
+version = "0.2.1"
 dependencies = [
  "jiff",
  "netlink-packet-core",
@@ -67,6 +67,7 @@ dependencies = [
  "signal-hook",
  "socket2",
  "toml",
+ "toml_edit",
  "wayland-client",
  "wayland-protocols",
  "windows-sys 0.101.0",
@@ -583,6 +584,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "173f25c883cd2176a2d8212155638c0a60d484a9d84546d270866f40f56b6e49"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "toml_edit"
+version = "0.25.22+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6b9e2f174230a9e221833335599d494f42b5888d57ba05bad4ea1eea52708a79"
+dependencies = [
+ "indexmap",
+ "toml_datetime",
+ "toml_parser",
+ "toml_writer",
+ "winnow",
 ]
 
 [[package]]

@@ -1,0 +1,86 @@
+# What the tray app's .deb, .rpm and Arch packages hold, for nfpm.
+# scripts/package-tray.sh runs it once for each format, from inside a staging
+# directory that holds every `src` below. It sets:
+#   PKG_VERSION  the version in Cargo.toml, written as the format orders it
+#   PKG_ARCH     amd64 or arm64
+#   PKG_GLIBC    the oldest glibc the program runs with, read from the program
+#
+# A package of its own, and not part of desk-gate's: it needs a desktop, GTK
+# and a web view, which a machine that is only a server to others has no use for.
+name: desk-gate-tray
+arch: ${PKG_ARCH}
+platform: linux
+version: ${PKG_VERSION}
+version_schema: none
+release: "1"
+section: utils
+priority: optional
+maintainer: pjrobot <6051189+pjrobot@users.noreply.github.com>
+description: Tray app for desk-gate, to see the gate and to let clients in or keep them out
+homepage: https://github.com/pjrobot/desk-gate
+license: MIT
+
+contents:
+  - src: desk-gate-tray
+    dst: /usr/bin/desk-gate-tray
+    file_info: { mode: 0755 }
+  # Its name is what a Wayland desktop matches the window to, to give it its
+  # icon: it must stay the program's.
+  - src: desk-gate-tray.desktop
+    dst: /usr/share/applications/desk-gate-tray.desktop
+    file_info: { mode: 0644 }
+  # Starts it with every graphical session, in the tray. Someone who turns that
+  # off gets an entry of their own that says so (app/src-tauri/src/login.rs).
+  - src: autostart.desktop
+    dst: /etc/xdg/autostart/desk-gate-tray.desktop
+    type: config|noreplace
+    file_info: { mode: 0644 }
+  - src: icons/32x32.png
+    dst: /usr/share/icons/hicolor/32x32/apps/desk-gate-tray.png
+    file_info: { mode: 0644 }
+  - src: icons/128x128.png
+    dst: /usr/share/icons/hicolor/128x128/apps/desk-gate-tray.png
+    file_info: { mode: 0644 }
+  - src: icons/128x128@2x.png
+    dst: /usr/share/icons/hicolor/256x256/apps/desk-gate-tray.png
+    file_info: { mode: 0644 }
+  - src: icons/icon.png
+    dst: /usr/share/icons/hicolor/512x512/apps/desk-gate-tray.png
+    file_info: { mode: 0644 }
+  - src: LICENSE
+    dst: /usr/share/doc/desk-gate-tray/copyright
+    file_info: { mode: 0644 }
+    packager: deb
+  - src: LICENSE
+    dst: /usr/share/licenses/desk-gate-tray/LICENSE
+    file_info: { mode: 0644 }
+    packager: rpm
+  - src: LICENSE
+    dst: /usr/share/licenses/desk-gate-tray/LICENSE
+    file_info: { mode: 0644 }
+    packager: archlinux
+
+# The same libraries under each distribution's names. The rpm asks for the
+# libraries themselves, because Fedora and openSUSE name the packages
+# differently.
+overrides:
+  deb:
+    depends:
+      - desk-gate
+      - libc6 (>= ${PKG_GLIBC})
+      - libgtk-3-0t64 | libgtk-3-0
+      - libwebkit2gtk-4.1-0
+  rpm:
+    depends:
+      - desk-gate
+      - libc.so.6(GLIBC_${PKG_GLIBC})(64bit)
+      - libgtk-3.so.0()(64bit)
+      - libwebkit2gtk-4.1.so.0()(64bit)
+  archlinux:
+    depends:
+      - desk-gate
+      - gtk3
+      - webkit2gtk-4.1
+
+archlinux:
+  packager: pjrobot <6051189+pjrobot@users.noreply.github.com>

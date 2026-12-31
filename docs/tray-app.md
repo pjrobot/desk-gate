@@ -1,12 +1,14 @@
 # The tray app
 
 A small desktop app that shows the gate's state in the system tray and lets the person at the
-desk override it. It is not in the releases yet: for now you
-[build it](#build-and-run) yourself.
+desk override it. On Linux it is a package of its own, `desk-gate-tray`, which
+[`install.sh`](../README.md#install) installs beside desk-gate. On Windows it is part of the
+[installer](windows.md).
 
 It is a client and nothing more. It holds no privileges and never touches the firewall. It
 asks the daemon over the same socket as the command line, and the daemon decides whether this
-user may override: the person whose session is at the desk, or root, and never a gated user.
+user may override: the person whose session is at the desk, or an administrator, and never a
+gated user.
 When the daemon turns a request down, the app shows the daemon's own words.
 
 ## What it shows
@@ -32,8 +34,20 @@ the reason in plain words and since when. A switch says who decides: Allow, Auto
 daemon decides, which is the usual state) or Block. Under it is how long an Allow or a Block
 lasts, up to seven days; picking a length while one is in force changes it, counted from now.
 Below those are three pages, each with a way back: who is gated, the changes seen since the
-app started, and settings (starting at login, the raw status line, the version). Closing the
-window leaves the app in the tray. It is light or dark as the system is.
+app started, and settings. Closing the window leaves the app in the tray. It is light or dark
+as the system is.
+
+**At login** the installed app starts by itself, in the tray and with no window, for everyone
+who uses the machine. "Start in the tray when I log in" in its settings turns that off for you
+alone, and on Linux so does your desktop's own list of login programs. One you built yourself
+starts at login only once you turn the setting on.
+
+**Changing the settings.** "Who is gated" adds a client, by a machine's address or the name of
+a user on this one, and takes one out. Settings has the gated ports, how long counts as idle,
+how long open connections get to finish, the memory to keep free and the wait after a GPU
+reset. A change works at once, with no restart and no password, and is written into
+`desk-gate.toml`, as `desk-gate config` does it. The daemon takes one from whoever may
+override.
 
 ![The window in the light theme](tray-app/window-light.png)
 ![The window in the dark theme](tray-app/window-dark.png)
@@ -42,6 +56,8 @@ These pictures are of the window's code in a headless browser over invented data
 (`pnpm screenshots`). The app itself draws with the system's webview.
 
 ## Build and run
+
+To change it, or for a system there is no package for.
 
 It needs Node (the version in `app/.node-version`), pnpm, the Rust toolchain, and on Linux the
 development packages of WebKitGTK 4.1, the Ayatana app indicator library, librsvg and libxdo
@@ -59,22 +75,30 @@ Started a second time, it shows the window of the copy already running.
 
 ## What has and has not been run
 
-- **Run:** on KDE Plasma (Wayland), against the daemon: the icon registers in the tray,
-  and the tooltip, the menu and the window show the daemon's verdict, or that it cannot be
-  reached.
-- **Not run:** an override sent to a real daemon (the tests send them to a stand-in), a click
-  on the icon or on a menu entry, any other desktop, the login entry, an installed package,
-  Windows and macOS.
+- **Run, on a real desktop:** KDE Plasma (Wayland). The icon registers in the tray, and the
+  tooltip, the menu and the window show the daemon's verdict, or that it cannot be reached.
+- **Run, installed from its package in virtual machines** (`mise run test-vm`), on Ubuntu 26.04 and
+  Fedora 45 (GNOME) and Debian 13 and Arch Linux (KDE Plasma). The app was opened from the
+  desktop's own search. Allow and Automatic, chosen in the window with the keyboard, and the
+  choices in the tray's menu let a real client in and kept it out. A client added in the window
+  was refused at once, and let in again once taken out.
+  The menu was driven by the message a tray sends for a click, not with a mouse.
+- **Run on Windows 11, installed from the installer in a virtual machine.** The app was opened
+  from Windows' own search, and Allow and Automatic, chosen in the window with the keyboard,
+  let a real client in and kept it out. So did adding and taking out a client there. The icon in
+  the tray and its menu were not tried.
+- **Starting at login**, in the same virtual machines and Windows 11: it starts in a new session,
+  and does not once it is turned off in the window.
+- **Not run:** a mouse click on the icon or its menu, any other desktop, macOS.
 - **The tray needs a StatusNotifierItem host.** KDE Plasma has one. GNOME needs the
   AppIndicator extension; without it there is no icon, and starting the app again opens the
   window. Whether a host shows the tooltip, and what it does with a left click, is the
   host's choice.
 - **On Linux the app is its own StatusNotifierItem** (the `ksni` crate, over D-Bus), because
   the library Tauri's tray goes through there has no tooltip and reports no clicks. Windows
-  and macOS use Tauri's tray; that half has been compiled and never run.
+  and macOS use Tauri's tray, and nobody has checked that half yet.
 - **On Windows the app asks over the daemon's named pipe.** That end is tested in CI against
-  a stand-in for the daemon. The app has never been started on Windows, and never asked the
-  Windows service anything.
+  a stand-in for the daemon, and against the Windows service in the virtual machine.
 - **The app asks; it is not told.** The protocol has no way to subscribe to changes, so the
   app asks for the status every 2 seconds while the window is open and every 10 while it is
   not.

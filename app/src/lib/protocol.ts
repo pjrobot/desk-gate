@@ -63,6 +63,36 @@ export interface Outcome {
   state: AppState;
 }
 
+/** The settings that are lists: machines, accounts on this one, and the gated ports. */
+export type List = "sources" | "users" | "ports";
+
+/** The settings that are one number. */
+export type NumberName =
+  "idle_minutes" | "drain_seconds" | "min_mem_available_mib" | "gpu_reset_cooldown_minutes";
+
+export interface NumberValue {
+  value: number;
+  /** What it is when the file says nothing of it. */
+  default: number;
+}
+
+export type DaemonSettings = {
+  file: string;
+  /** Whether `users` are gated here, or only kept from overriding the gate. */
+  gates_users: boolean;
+} & Record<List, string[]> &
+  Record<NumberName, NumberValue>;
+
+export type SettingsChange =
+  | { change: "add" | "remove"; list: List; value: string }
+  | { change: "set"; setting: NumberName; value: number | null };
+
+export interface SettingsAnswer {
+  /** Why it was not done, in the daemon's words where it answered. */
+  error: string | null;
+  settings: DaemonSettings | null;
+}
+
 export interface AppInfo {
   version: string;
   socket: string;

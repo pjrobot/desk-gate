@@ -10,19 +10,20 @@ Each [release](https://github.com/pjrobot/desk-gate/releases) has an installer,
 with a `.sha256` beside it. Neither is signed, so SmartScreen warns about them, and a machine
 with Smart App Control on refuses them.
 
-The installer puts `desk-gate.exe` in `C:\Program Files\desk-gate`, adds that folder to the
-machine's `PATH`, and runs `desk-gate service install`. It starts nothing. Then, from an
+The installer puts desk-gate and the [tray app](tray-app.md) in
+`C:\Program Files\desk-gate`, adds that folder to the machine's `PATH`, puts the app in the
+Start menu, and runs `desk-gate service install`. It starts nothing. Then, from an
 elevated prompt:
 
 ```
-notepad C:\ProgramData\desk-gate\desk-gate.toml
 desk-gate service start
+desk-gate config add sources 192.0.2.20
 desk-gate status
 ```
 
 Installing a newer version over it stops the service, replaces the program and starts the
-service again if it was running; the firewall block stays in place throughout. Uninstalling
-from Settings runs `desk-gate service uninstall` and takes the folder off `PATH`.
+service again if it was running; the firewall block stays in place throughout. It closes the
+tray app, which you open again yourself. Uninstalling from Settings runs `desk-gate service uninstall` and takes the folder off `PATH`.
 
 Without the installer: download `desk-gate-windows-x86_64.exe` and rename it, or build
 with `cargo build --release` on Windows. Put `desk-gate.exe` where only administrators can
@@ -40,7 +41,7 @@ it can read on the machine.
 
 ## What has been run
 
-**On Windows 11 Pro 26H2, in a virtual machine**, with version 0.2.0-rc.8, Smart App Control
+**On Windows 11 Pro 26H2, in a virtual machine**, with version 0.2.1, Smart App Control
 off, and the machine it runs on as the gated client (`mise run test-vm windows`):
 
 - The installer, silently, on a Windows with nothing else installed.
@@ -50,7 +51,11 @@ off, and the machine it runs on as the gated client (`mise run test-vm windows`)
 - `allow`, `block` and `auto`; and `allow` refused to an account in `users`.
 - The service killed: the gate shut, and Windows restarted the service.
 - A start at boot: the client let in at the login screen, and refused after logging in.
+- The tray app, opened from Windows' own search: Allow and Automatic in its window, and a client
+  added and taken out there, each followed at once.
 - An uninstall that left no program, service or filter.
+- An upgrade from 0.2.0: one copy installed, the service and agent restarted, the config
+  untouched.
 
 **In CI**, on a hosted machine (GitHub's `windows-latest`: an administrator account with no UAC
 prompt, and one logged-in session), with loopback addresses standing in for the clients:
@@ -72,9 +77,8 @@ prompt, and one logged-in session), with loopback addresses standing in for the 
 - a physical machine
 - the installer by hand, with its UAC prompt
 - the commands typed by the person at the desk without administrator rights
-- an upgrade from an earlier release on Windows 11
 - Windows 10
-- the tray app against the service
+- the tray app's icon and its menu
 
 ## How it differs from Linux
 
@@ -89,6 +93,7 @@ prompt, and one logged-in session), with loopback addresses standing in for the 
 - After the drain time an established connection is cut at its next packet, and the two
   ends are not both told at once.
 - Only remote clients (`sources`) are gated. An account in `users` is refused overrides,
-  and its connections are not gated.
+  and its connections are not gated. So `desk-gate config` and the app add no users here, and the
+  app shows one that is in the file as not gated.
 - There is no GPU-reset cooldown, and nothing is signed.
 - A session that is connected over Remote Desktop and in use counts as the desk.

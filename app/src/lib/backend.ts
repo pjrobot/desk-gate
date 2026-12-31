@@ -7,9 +7,15 @@
  */
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import type { Zone } from "./format.ts";
-import type { Action, AppInfo, AppState, Outcome } from "./protocol.ts";
+import type {
+  Action,
+  AppInfo,
+  AppState,
+  Outcome,
+  SettingsAnswer,
+  SettingsChange,
+} from "./protocol.ts";
 
 export type Unlisten = () => void;
 
@@ -19,6 +25,10 @@ export interface Backend {
   /** Asks the daemon for an override or its end. A refusal comes back as `error`. */
   act(action: Action): Promise<Outcome>;
   appInfo(): Promise<AppInfo>;
+  /** The daemon's settings. */
+  settings(): Promise<SettingsAnswer>;
+  /** Changes one of them. A refusal comes back as `error`. */
+  changeSettings(change: SettingsChange): Promise<SettingsAnswer>;
   /** Called with every change the shell sees. */
   onChange(handler: (state: AppState) => void): Promise<Unlisten>;
   /** Called when an override asked for from the tray's menu was not carried out. */
@@ -34,10 +44,12 @@ const shell: Backend = {
   appState: () => invoke<AppState>("app_state"),
   act: (action) => invoke<Outcome>("act", { action }),
   appInfo: () => invoke<AppInfo>("app_info"),
+  settings: () => invoke<SettingsAnswer>("settings"),
+  changeSettings: (change) => invoke<SettingsAnswer>("change_settings", { change }),
   onChange: (handler) => listen<AppState>("gate-changed", (event) => handler(event.payload)),
   onActionFailed: (handler) => listen<string>("action-failed", (event) => handler(event.payload)),
-  startsAtLogin: () => isEnabled(),
-  setStartsAtLogin: (on) => (on ? enable() : disable()),
+  startsAtLogin: () => invoke<boolean>("starts_at_login"),
+  setStartsAtLogin: (on) => invoke<void>("set_starts_at_login", { on }),
   now: () => Math.floor(Date.now() / 1000),
   zone: {},
 };

@@ -2,7 +2,7 @@
 
 desk-gate checks real session state, so it only works where that state is available. This page
 is exact about what has been run and what has only been written. "In virtual machines" means
-`mise run test-vm`, with version 0.2.0-rc.8.
+`mise run test-vm`, with version 0.2.1.
 
 ## At a glance
 
@@ -49,13 +49,16 @@ refused, let in and cut after the drain, and `allow`, `block` and `auto` were fo
 client by address and a local user are also tested against real nftables and TCP, in a network
 namespace on one machine.
 
-**The GPU-reset cooldown** reads amdgpu's kernel log lines, with `journalctl`. On other GPUs it
+**The GPU-reset cooldown**, off unless you switch it on, reads amdgpu's kernel log lines, with `journalctl`. On other GPUs it
 never triggers, and everything else works.
 
 **Packages.** The x86_64 `.deb`, `.rpm` and Arch packages have been installed, upgraded and
 removed on the four running desktops in virtual machines. Before each release they are also
-installed and removed in Debian, Fedora and Arch containers. openSUSE and the aarch64 packages
-are untested.
+installed and removed in Debian, Fedora and Arch containers. On openSUSE
+Tumbleweed they have only been installed and removed, in a container. The aarch64 packages are
+untested.
+
+**The tray app** has [its own list](tray-app.md#what-has-and-has-not-been-run).
 
 ## Trying it somewhere new
 

@@ -75,6 +75,40 @@ try {
       await save(`open-${title.toLowerCase().replaceAll(" ", "-")}`);
     }
 
+    // Editing: a client added, one that is refused, the ports, and a number.
+    await open("scene=in_use");
+    await page.getByRole("button", { name: "Who is gated" }).click();
+    await page.getByRole("textbox", { name: "Gate another client" }).fill("192.0.2.20");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("button", { name: "Remove 192.0.2.20" }).waitFor();
+    await page.getByRole("button", { name: "Remove 2001:db8::10" }).click();
+    await page.getByText("2001:db8::10").waitFor({ state: "detached" });
+    await save("edited-clients");
+    // Where users can't be gated, one in the file is not said to be blocked.
+    await open("scene=in_use&windows");
+    await page.getByRole("button", { name: "Who is gated (2)" }).click();
+    await page.getByText("Not gated").waitFor();
+    await save("windows-clients");
+    await open("scene=nothing_gated&refuse");
+    await page.getByRole("button", { name: "Who is gated" }).click();
+    await page.getByRole("textbox", { name: "Gate another client" }).fill("root");
+    await page.keyboard.press("Enter");
+    await page.getByText("root can't be gated").waitFor();
+    await save("refused-client");
+    await open("scene=in_use");
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Gated ports" }).click();
+    await page.getByRole("textbox", { name: "Gate another port" }).fill("8080");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Remove 8080" }).waitFor();
+    await save("open-gated-ports");
+    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "Time to finish" }).click();
+    await save("change-a-number", false);
+    // Escape closes the dialog, and leaves the page behind it open.
+    await page.keyboard.press("Escape");
+    await page.getByRole("heading", { name: "Settings" }).waitFor();
+
     // An override the daemon turns down, in its own words.
     await open("scene=in_use&refuse");
     await page.getByRole("button", { name: "Allow for 30 minutes" }).click();

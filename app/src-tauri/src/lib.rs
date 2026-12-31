@@ -3,17 +3,21 @@
 //!
 //! It is a client of the daemon and nothing more. It holds no privileges and
 //! never touches the firewall; it asks the daemon over the same socket as the
-//! CLI, and the daemon decides whether this user may override. A refusal is
-//! shown in the daemon's own words.
+//! CLI, and the daemon decides what this user may do. A refusal is shown in
+//! the daemon's own words.
 //!
 //! - [`transport`]: the one place that knows how the daemon is reached.
 //! - [`gate`]: what the app knows about the gate, as plain values.
+//! - [`settings`]: the daemon's settings, and changing them.
+//! - [`login`]: starting with the session.
 //! - [`menu_text`]: the words in the tray's menu.
 //! - [`tray`], [`window`], [`poller`]: the parts that touch the desktop.
 
 pub mod gate;
+pub mod login;
 pub mod menu_text;
 pub mod poller;
+pub mod settings;
 pub mod transport;
 pub mod tray;
 pub mod window;
@@ -39,8 +43,8 @@ const CHANGED: &str = "gate-changed";
 /// reason as text.
 const ACTION_FAILED: &str = "action-failed";
 
-/// What the window may ask for: an override or its end, and nothing else the
-/// protocol has.
+/// What the window may ask of the gate: an override or its end. The settings
+/// are [`settings::Change`].
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Action {
@@ -133,6 +137,19 @@ fn act(app: AppHandle, action: Action) -> Outcome {
     steer(&app, &action.into())
 }
 
+#[tauri::command(async)]
+fn settings() -> settings::Answer {
+    settings::read()
+}
+
+#[tauri::command(async)]
+fn change_settings(app: AppHandle, change: settings::Change) -> settings::Answer {
+    let answer = settings::change(change);
+    // The status names the clients.
+    poller::kick(&app);
+    answer
+}
+
 #[tauri::command]
 fn app_info() -> AppInfo {
     AppInfo {
@@ -141,21 +158,44 @@ fn app_info() -> AppInfo {
     }
 }
 
+#[tauri::command]
+fn starts_at_login(app: AppHandle) -> Result<bool, String> {
+    login::is_on(&app)
+}
+
+#[tauri::command]
+fn set_starts_at_login(app: AppHandle, on: bool) -> Result<(), String> {
+    login::set(&app, on)
+}
+
 pub fn run() {
     let hidden = std::env::args().any(|arg| arg == HIDDEN_ARG);
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // Started a second time, the app shows the window it already has.
-        // That is also the way in on a desktop with no tray.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            window::show(app);
-        }))
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec![HIDDEN_ARG]),
-        ))
+        // That is also the way in on a desktop with no tray. A second login
+        // entry shows nothing.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if !args.iter().any(|arg| arg == HIDDEN_ARG) {
+                window::show(app);
+            }
+        }));
+    #[cfg(not(target_os = "linux"))]
+    let builder = builder.plugin(tauri_plugin_autostart::init(
+        tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+        Some(vec![HIDDEN_ARG]),
+    ));
+    builder
         .manage(Arc::new(Shared::default()))
         .manage(window::Visible::default())
-        .invoke_handler(tauri::generate_handler![app_state, act, app_info])
+        .invoke_handler(tauri::generate_handler![
+            app_state,
+            act,
+            settings,
+            change_settings,
+            app_info,
+            starts_at_login,
+            set_starts_at_login
+        ])
         .on_window_event(|window, event| {
             // Closing the window leaves the app in the tray.
             if let WindowEvent::CloseRequested { api, .. } = event {
@@ -165,6 +205,11 @@ pub fn run() {
         })
         .setup(move |app| {
             let app = app.handle();
+            // On Linux the desktop itself leaves out what was turned off.
+            #[cfg(not(target_os = "linux"))]
+            if hidden && login::is_on(app) == Ok(false) {
+                std::process::exit(0);
+            }
             tray::build(app)?;
             poller::spawn(app)?;
             if !hidden {

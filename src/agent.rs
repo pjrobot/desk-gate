@@ -19,6 +19,8 @@ pub enum Ended {
     Daemon(std::io::Error),
     /// The idle source failed, most likely because the session is ending.
     Source(BackendError),
+    /// The setting for what counts as idle has changed. Start over with it.
+    Threshold,
 }
 
 /// The daemon's answer to an agent introducing itself.
@@ -94,11 +96,39 @@ fn link_says_deleted(exe: &std::path::Path) -> bool {
     exe.as_os_str().to_string_lossy().ends_with(" (deleted)")
 }
 
+/// Whether an installed copy remains at the path this process was started
+/// from. Linux keeps the running inode alive after package removal, but marks
+/// `/proc/self/exe` as deleted; an upgrade instead leaves a new file there.
+pub fn installed_program_exists() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_link("/proc/self/exe")
+            .map(|exe| installed_path_exists(&exe))
+            .unwrap_or(true)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn installed_path_exists(exe: &std::path::Path) -> bool {
+    let Some(path) = exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) else {
+        return true;
+    };
+    std::path::Path::new(path).exists()
+}
+
 /// Reports `source`'s state to the daemon, through `ask`, until one of them
 /// fails. `say` gets a line whenever the daemon's answer changes (a refusal
 /// while someone else has the desk, say), not on every repeat.
+///
+/// It also returns when the daemon no longer counts `threshold`, which is
+/// what `source` watches for, as idle.
 pub fn report(
     source: &mut dyn IdleSource,
+    threshold: Duration,
     ask: &mut dyn FnMut(&Request) -> std::io::Result<Response>,
     say: &mut dyn FnMut(&str),
 ) -> Ended {
@@ -109,6 +139,12 @@ pub fn report(
             Ok(response) => response,
             Err(e) => return Ended::Daemon(e),
         };
+        if response
+            .idle_seconds
+            .is_some_and(|seconds| Duration::from_secs(seconds) != threshold)
+        {
+            return Ended::Threshold;
+        }
         let answer = if response.ok { None } else { response.error };
         if last_answer.as_ref() != Some(&answer) {
             match &answer {
@@ -147,10 +183,29 @@ mod tests {
     }
 
     #[test]
+    fn it_starts_over_when_another_length_of_time_counts_as_idle() {
+        let mut answers = vec![600, 600, 1800];
+        let ended = report(
+            &mut Script(vec![false, true, true, true]),
+            Duration::from_secs(600),
+            &mut |_| {
+                Ok(Response {
+                    idle_seconds: Some(answers.remove(0)),
+                    ..Response::ok()
+                })
+            },
+            &mut |_| (),
+        );
+        assert!(matches!(ended, Ended::Threshold));
+        assert!(answers.is_empty());
+    }
+
+    #[test]
     fn it_starts_as_in_use_then_reports_and_repeats_each_state() {
         let mut sent = Vec::new();
         let ended = report(
             &mut Script(vec![false, true, true, false]),
+            Duration::from_secs(600),
             &mut |request| {
                 sent.push(request.clone());
                 Ok(Response::ok())
@@ -179,6 +234,7 @@ mod tests {
         let mut said = Vec::new();
         report(
             &mut Script(vec![true, true]),
+            Duration::from_secs(600),
             &mut |_| Ok(answers.next().unwrap()),
             &mut |line| said.push(line.to_string()),
         );
@@ -195,6 +251,7 @@ mod tests {
     fn it_ends_when_the_daemon_goes_away() {
         let ended = report(
             &mut Script(vec![true]),
+            Duration::from_secs(600),
             &mut |_| Err(std::io::ErrorKind::BrokenPipe.into()),
             &mut |_| (),
         );
@@ -255,5 +312,22 @@ mod tests {
             "/usr/local/bin/desk-gate (deleted)"
         )));
         assert!(!link_says_deleted(Path::new("/usr/bin/desk-gate")));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_uninstalled_program_is_missing_but_a_replaced_one_is_not() {
+        use std::path::Path;
+        // This test's own program stands for the file an upgrade put there.
+        let there = std::env::current_exe().unwrap();
+        let gone = there.with_file_name("no-such-program");
+        let deleted =
+            |path: &Path| std::path::PathBuf::from(format!("{} (deleted)", path.display()));
+        assert!(!installed_path_exists(&deleted(&gone)));
+        assert!(installed_path_exists(&deleted(&there)));
+        assert!(installed_path_exists(&there));
+        // If /proc cannot identify the executable, do not mistake uncertainty
+        // for an uninstall and stop an otherwise healthy session agent.
+        assert!(installed_path_exists(Path::new("")));
     }
 }
