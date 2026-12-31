@@ -2,7 +2,7 @@
 
 desk-gate checks real session state, so it only works where that state is available. This page
 is exact about what has been run and what has only been written. "In virtual machines" means
-`mise run test-vm`, with version 0.2.1.
+`mise run test-vm`, with version 0.2.2.
 
 ## At a glance
 
@@ -25,13 +25,13 @@ enforcing) and 263 (Arch Linux). The daemon ran under its hardened unit on all o
 with 1.1.3, 1.1.6 and 1.1.7, and beside an active `ufw` (Ubuntu) and `firewalld` (Fedora), for
 IPv4 and IPv6 clients.
 
-**Containers.** Ports redirected to another network namespace, as Docker and Podman publish
-them, are gated in a test with real nftables and connections, over IPv4 and IPv6
-(`mise run test-netns`). Docker and Podman themselves have not been run.
+**Containers.** A port published by Docker (Debian 13) and by Podman run as root (Fedora 45)
+was gated in virtual machines over IPv4: refused, let in, and cut after the drain. Redirected
+ports are also tested over IPv6, in network namespaces without either
+(`mise run test-netns`). Rootless containers, Docker Compose and Swarm have not been run.
 
-**The binaries.** The daemon that has run on a real desktop was an x86_64 build from a
-checkout, linked against glibc. The static x86_64 binary in the releases has run in CI, where
-the tests run it, and in the virtual machines.
+**The binaries.** The static x86_64 binary in the releases has run on the real desktop, from
+0.2.1's Arch package, in CI, where the tests run it, and in the virtual machines.
 
 **Lock detection** reads logind's `LockedHint`, which your screen locker must set. On the real
 desktop, locking opened the gate and unlocking shut it within about 100 ms. In the virtual
