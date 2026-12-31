@@ -3,6 +3,7 @@ what differs between them is behind the Guest class."""
 
 import json
 import os
+import re
 import time
 
 import machine
@@ -59,8 +60,8 @@ class Run:
             self.check("the machine's own firewall is still on", self.guest.firewall_on())
 
     def all(self, only=()):
-        scenarios = (self.installs, self.locks, self.idles, self.overrides, self.settings, self.containers, self.app,
-                     self.fails_closed,
+        scenarios = (self.installs, self.locks, self.idles, self.overrides, self.settings, self.memory,
+                     self.containers, self.app, self.fails_closed,
                      self.reboots, self.uninstalls, self.upgrades)
         for scenario in scenarios:
             if only and scenario.__name__ not in only:
@@ -170,6 +171,32 @@ class Run:
         self.check("removed: it gets in again", wait_until(self.vm.ungated_in, AT_ONCE))
         self.check("the daemon was not restarted", self.guest.daemon_pid() == before)
         self.check("all put back, the config file reads as it did", self.guest.config() == CONFIG, self.guest.config())
+
+    def memory(self):
+        """The memory floor: too high, off, and the machine's own"""
+        def floor(value):
+            self.vm.run(f"desk-gate config set min_mem_available_mib {value}")
+
+        self.in_use()
+        self.guest.lock()
+        self.becomes("locked: let in", True, AT_ONCE)
+        floor(65536)  # more than any guest has
+        self.becomes("a floor above what is available: refused although locked", False, AT_ONCE)
+        self.check("the reason is the floor", self.reason() == "available memory below 65536 MiB", self.reason())
+        floor(0)
+        self.becomes("a floor of 0 is off: let in at once", True, AT_ONCE)
+        floor("default")
+        said = self.vm.run("desk-gate config get min_mem_available_mib")
+        probed = re.search(r"installed memory: (\d+) MiB \(automatic floor: (\d+) MiB\)", self.vm.run("desk-gate probe"))
+        expected = probed and min(max((int(probed[1]) + 2048) // 4096, 2), 8) * 1024
+        self.check("the default follows from the installed memory",
+                   probed and said == probed[2] == str(expected), f"{said}, {probed and probed[0]}")
+        print(f"     ({probed and probed[0]})", flush=True)
+        self.check("and no number is left in the file", "#min_mem_available_mib" in self.guest.config(), self.guest.config())
+        floor(256)
+        self.check("put back, the config file reads as it did", self.guest.config() == CONFIG, self.guest.config())
+        self.guest.unlock()
+        self.becomes("unlocked: refused", False, AT_ONCE)
 
     def containers(self):
         """The service in a container, with its port published"""
