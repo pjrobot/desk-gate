@@ -31,6 +31,29 @@ export function Ports({
   );
 }
 
+/** A row that leads to a page of the settings. */
+function Row({ title, says, onOpen }: { title: string; says?: string; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="flex min-h-9 w-full items-center gap-3 px-1 text-left text-sm text-fg hover:bg-raised"
+    >
+      <span className="shrink-0">{title}</span>
+      <span className="min-w-0 flex-1 truncate text-right text-muted">{says}</span>
+      <svg
+        viewBox="0 0 5 8"
+        aria-hidden="true"
+        focusable="false"
+        shapeRendering="crispEdges"
+        className="h-3 w-3 shrink-0 fill-fg"
+      >
+        <path d="M0 0h2v1h1v1h1v1h1v2h-1v1h-1v1h-1v1h-2v-1h1v-1h1v-1h1v-2h-1v-1h-1v-1h-1z" />
+      </svg>
+    </button>
+  );
+}
+
 /** The app's own setting, the daemon's, and what is not needed day to day. */
 export function Settings({
   startsAtLogin,
@@ -41,6 +64,7 @@ export function Settings({
   busy,
   onChange,
   onPorts,
+  onCheck,
 }: {
   /** Null while it is not known, or when this system cannot do it. */
   startsAtLogin: boolean | null;
@@ -53,6 +77,8 @@ export function Settings({
   onChange: OnChange;
   /** Opens the gated ports. */
   onPorts: () => void;
+  /** Opens the connection check. */
+  onCheck: () => void;
 }) {
   const id = useId();
   return (
@@ -83,25 +109,8 @@ export function Settings({
       </div>
       {settings && (
         <div className="-mt-3 flex flex-col divide-y divide-border border-b border-border">
-          <button
-            type="button"
-            onClick={onPorts}
-            className="flex min-h-9 w-full items-center gap-3 px-1 text-left text-sm text-fg hover:bg-raised"
-          >
-            <span className="shrink-0">Gated ports</span>
-            <span className="min-w-0 flex-1 truncate text-right text-muted">
-              {settings.ports.join(", ") || "none"}
-            </span>
-            <svg
-              viewBox="0 0 5 8"
-              aria-hidden="true"
-              focusable="false"
-              shapeRendering="crispEdges"
-              className="h-3 w-3 shrink-0 fill-fg"
-            >
-              <path d="M0 0h2v1h1v1h1v1h1v2h-1v1h-1v1h-1v1h-2v-1h1v-1h1v-1h1v-2h-1v-1h-1v-1h-1z" />
-            </svg>
-          </button>
+          <Row title="Gated ports" says={settings.ports.join(", ") || "none"} onOpen={onPorts} />
+          <Row title="Check the connection" onOpen={onCheck} />
           {NUMBER_NAMES.map((name) => (
             <NumberSetting
               key={name}

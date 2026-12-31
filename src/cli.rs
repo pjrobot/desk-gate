@@ -18,6 +18,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 use crate::agent::{self, Ended, Upgrade};
+use crate::check;
 #[cfg(not(windows))]
 use crate::clock;
 #[cfg(not(windows))]
@@ -201,6 +202,27 @@ user logged in at the desk, or root, may do it.
         } else {
             CONFIG_DETAIL
         },
+    },
+    CommandHelp {
+        name: "check",
+        args: "[--json]",
+        summary: "look for what keeps a gated client from its answer",
+        detail: "\
+For when a client can't reach the model, or gets no answer. Says whether the
+gate is open, and then for each gated port, stopping at the first problem:
+
+  - whether something is listening, and for other machines too
+  - which gated clients are connected to it now
+  - whether it answers a request for its front page
+  - for Ollama, whether the loaded models are on the GPU
+
+It explains and changes nothing. It sees this machine only: not another
+firewall, nor the way from the client to here. With --json the findings are
+one JSON list. Those who may see the settings may run it.
+
+Exit status: 0 without a problem; 1 with one, or if the daemon did not
+answer.
+",
     },
     CommandHelp {
         name: "daemon",
@@ -546,6 +568,11 @@ pub fn main(args: &[String]) -> ExitCode {
                 steer(&Request::Auto)
             }
             "config" => configure(command, rest),
+            "check" => match rest {
+                [] => check(false),
+                [flag] if flag == "--json" => check(true),
+                [other, ..] => misuse(command, format!("unexpected argument '{other}'")),
+            },
             "daemon" => {
                 at_most(0)?;
                 daemon()
@@ -793,6 +820,71 @@ fn steer(request: &Request) -> ExitCode {
         Ok(response) => print_status(response),
         Err(e) => fail(unanswered(&e)),
     }
+}
+
+/// `check`: what the daemon says of the gate, then what is behind it.
+fn check(json: bool) -> ExitCode {
+    let run = run_dir();
+    let mut client = match Client::connect(&run) {
+        Ok(client) => client,
+        Err(e) => return fail(unreachable(&run, &e)),
+    };
+    let mut ask = |request| match client.ask(&request) {
+        Ok(response) if response.ok => Ok(response),
+        Ok(response) => Err(refusal(
+            response
+                .error
+                .as_deref()
+                .unwrap_or("the daemon gave no answer"),
+        )),
+        Err(e) => Err(unanswered(&e)),
+    };
+    let answers = ask(Request::Status).and_then(|status| Ok((status, ask(Request::Settings)?)));
+    let (status, settings) = match answers {
+        Ok((status, settings)) => (status.status, settings.settings),
+        Err(e) => return fail(e),
+    };
+    let (Some(status), Some(settings)) = (status, settings) else {
+        return fail("the daemon gave no answer");
+    };
+    let findings = check::run(&status, &settings);
+    if json {
+        // Plain values only: this cannot fail.
+        println!("{}", serde_json::to_string(&findings).unwrap_or_default());
+    } else {
+        print!("{}", all_findings(&findings));
+    }
+    if findings
+        .iter()
+        .any(|finding| finding.outcome == check::Outcome::Problem)
+    {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn all_findings(findings: &[check::Finding]) -> String {
+    let mut text = String::new();
+    let mut port = None;
+    for finding in findings {
+        if finding.port != port {
+            port = finding.port;
+            if let Some(port) = port {
+                let _ = writeln!(text, "\nport {port}");
+            }
+        }
+        let outcome = match finding.outcome {
+            check::Outcome::Fine => "ok",
+            check::Outcome::Note => "note",
+            check::Outcome::Problem => "problem",
+        };
+        let _ = writeln!(text, "  {outcome:<8} {}", finding.says);
+        if let Some(advice) = &finding.advice {
+            let _ = writeln!(text, "  {:<8} {advice}", "");
+        }
+    }
+    text
 }
 
 /// `config`: what is asked of the daemon, and how the answer is shown.

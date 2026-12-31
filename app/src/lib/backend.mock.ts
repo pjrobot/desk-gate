@@ -20,6 +20,7 @@ import {
   NAMES,
   NOW,
   PORT_CANDIDATES,
+  REPORT,
   SCENE_NAMES,
   type SceneName,
   SETTINGS,
@@ -95,6 +96,7 @@ export const mock: Backend = {
   clientCandidates: async () =>
     settings.gates_users ? CLIENT_CANDIDATES : { ...CLIENT_CANDIDATES, accounts: [] },
   namesOf: async () => NAMES,
+  check: async () => REPORT,
   appState: async () => state,
   act,
   appInfo: async () => ({ version: "0.0.0-mock", socket: "/run/desk-gate/desk-gate.sock" }),

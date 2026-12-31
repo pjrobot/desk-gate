@@ -50,9 +50,15 @@ page is opened. Settings has the gated ports, how long counts as idle,
 how long open connections get to finish, the memory to keep free and the wait after a GPU
 reset. The gated ports page also offers the ports in use on this machine that a known service
 usually has, such as 8188 for ComfyUI. It goes by the number alone and other programs use some
-of the same ones, so nothing is gated until you add it. A change works at once, with no restart and no password, and is written into
-`desk-gate.toml`, as `desk-gate config` does it. The daemon takes one from whoever may
-override.
+of the same ones, so nothing is gated until you add it. A change works at once, with no restart
+and no password, and is written into `desk-gate.toml`, as `desk-gate config` does it. The daemon
+takes one from whoever may override.
+
+**Checking the connection.** For when a client can't reach a service, or gets no answer. The
+page, in Settings, does what `desk-gate check` does: for each gated port it says whether
+something is listening, for other machines too, which gated clients are connected and whether
+the service answers, and for Ollama whether the loaded models are on the GPU. To find out, it
+asks the services on the gated ports for a page. It changes nothing.
 
 ![The window in the light theme](tray-app/window-light.png)
 ![The window in the dark theme](tray-app/window-dark.png)

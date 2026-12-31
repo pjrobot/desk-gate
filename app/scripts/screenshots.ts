@@ -119,6 +119,10 @@ try {
     await page.getByRole("button", { name: "Remove 8080" }).waitFor();
     await save("open-gated-ports");
     await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "Check the connection" }).click();
+    await page.getByText("It answers requests.").waitFor();
+    await save("check");
+    await page.getByRole("button", { name: "Back" }).click();
     await page.getByRole("button", { name: "Time to finish" }).click();
     await save("change-a-number", false);
     // Escape closes the dialog, and leaves the page behind it open.

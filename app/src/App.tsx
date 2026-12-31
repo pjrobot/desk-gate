@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check } from "@/components/Check.tsx";
 import { Controls } from "@/components/Controls.tsx";
 import { Gated, gatedCount } from "@/components/Gated.tsx";
 import { History } from "@/components/History.tsx";
@@ -26,6 +27,7 @@ const TITLE = {
   history: "Recent changes",
   settings: "Settings",
   ports: "Gated ports",
+  check: "Connection",
 } as const;
 
 const NOTHING: AppState = { gate: null, history: [], checkedAt: 0 };
@@ -185,8 +187,8 @@ export function App() {
     setPage(next);
   };
   const close = useCallback(() => {
-    // The ports are a page of the settings.
-    setPage((from) => (from === "ports" ? "settings" : null));
+    // These two are pages of the settings.
+    setPage((from) => (from === "ports" || from === "check" ? "settings" : null));
     // Back to the row that led to the page, once it is on screen again.
     requestAnimationFrame(() => cameFrom.current?.focus());
   }, []);
@@ -238,8 +240,10 @@ export function App() {
               busy={changing}
               onChange={changeSettings}
               onPorts={() => setPage("ports")}
+              onCheck={() => setPage("check")}
             />
           )}
+          {open === "check" && <Check />}
           {open === "ports" && settings && (
             <Ports
               settings={settings}
