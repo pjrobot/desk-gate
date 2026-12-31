@@ -9,10 +9,12 @@
 //! - [`transport`]: the one place that knows how the daemon is reached.
 //! - [`gate`]: what the app knows about the gate, as plain values.
 //! - [`settings`]: the daemon's settings, and changing them.
+//! - [`check`]: looking for what keeps a client from its answer.
 //! - [`login`]: starting with the session.
 //! - [`menu_text`]: the words in the tray's menu.
 //! - [`tray`], [`window`], [`poller`]: the parts that touch the desktop.
 
+pub mod check;
 pub mod gate;
 pub mod login;
 pub mod menu_text;
@@ -200,6 +202,11 @@ fn names_of(addresses: Vec<IpAddr>) -> BTreeMap<IpAddr, String> {
     clients::names(addresses, Duration::from_secs(2), platform::name_of)
 }
 
+#[tauri::command(async)]
+fn check_connection() -> check::Report {
+    check::run()
+}
+
 #[tauri::command]
 fn app_info() -> AppInfo {
     AppInfo {
@@ -250,6 +257,7 @@ pub fn run() {
             port_candidates,
             client_candidates,
             names_of,
+            check_connection,
             app_info,
             starts_at_login,
             set_starts_at_login

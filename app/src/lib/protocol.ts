@@ -124,6 +124,23 @@ export interface ClientCandidates {
 /** By address; an address nobody has a name for is not in it. */
 export type Names = Record<string, string>;
 
+/** One thing the connection check found. */
+export interface Finding {
+  /** Null for what is true of the gate as a whole. */
+  port: number | null;
+  outcome: "fine" | "note" | "problem";
+  says: string;
+  /** What to do about it. */
+  advice?: string;
+}
+
+export interface CheckReport {
+  /** Why there are no findings. */
+  error: string | null;
+  /** In order, those of one port together. */
+  findings: Finding[];
+}
+
 export interface AppInfo {
   version: string;
   socket: string;

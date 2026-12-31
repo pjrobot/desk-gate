@@ -50,6 +50,21 @@ pub fn candidates(listening: &BTreeSet<u16>) -> Vec<Candidate> {
         .collect()
 }
 
+/// The one service whose usual port this is, and how it is set to listen for
+/// other machines, from its own documentation. A port that several share says
+/// too little.
+pub fn how_to_open(port: u16) -> Option<(&'static str, &'static str)> {
+    let how = match port {
+        5000 => "set host to 0.0.0.0 in its config.yml.",
+        8188 => "start it with --listen 0.0.0.0.",
+        9931 | 30000 => "start it with --host 0.0.0.0.",
+        11434 => "set OLLAMA_HOST=0.0.0.0:11434 for it, and restart it.",
+        _ => return None,
+    };
+    let (_, service) = KNOWN.iter().find(|(known, _)| *known == port)?;
+    Some((service, how))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -64,6 +79,20 @@ mod tests {
                 services: vec!["Ollama"]
             }]
         );
+    }
+
+    #[test]
+    fn advice_names_the_service_it_is_for() {
+        for (port, service) in [
+            (5000, "TabbyAPI"),
+            (8188, "ComfyUI"),
+            (9931, "llama.cpp"),
+            (11434, "Ollama"),
+            (30000, "SGLang"),
+        ] {
+            assert_eq!(how_to_open(port).unwrap().0, service);
+        }
+        assert_eq!(how_to_open(8080), None);
     }
 
     #[test]
