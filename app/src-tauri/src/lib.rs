@@ -180,10 +180,15 @@ pub fn run() {
             }
         }));
     #[cfg(not(target_os = "linux"))]
-    let builder = builder.plugin(tauri_plugin_autostart::init(
-        tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-        Some(vec![HIDDEN_ARG]),
-    ));
+    let builder = builder.plugin(
+        tauri_plugin_autostart::Builder::new()
+            // The name the installer gives its own login entry
+            // (packaging/windows/nfpm.yaml). By default it would be the
+            // product's name, and the app would not find that entry.
+            .app_name("desk-gate-tray")
+            .arg(HIDDEN_ARG)
+            .build(),
+    );
     builder
         .manage(Arc::new(Shared::default()))
         .manage(window::Visible::default())

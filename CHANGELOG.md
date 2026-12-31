@@ -3,6 +3,10 @@
 The release candidates' notes are on the
 [releases page](https://github.com/pjrobot/desk-gate/releases).
 
+## 0.2.2 (unreleased)
+
+- On Windows, the tray app's file properties name the product as desk-gate, as the program's do.
+
 ## 0.2.1 (2026-12-29)
 
 - The tray app starts when you log in. "Start in the tray when I log in" in its settings turns

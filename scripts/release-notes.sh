@@ -5,7 +5,8 @@
 #
 # TAG must be `v` and the version in Cargo.toml, and CHANGELOG.md must have a
 # dated section for that version. OUT gets that section without its heading,
-# a note on the Windows files and a link to the code signing policy. Stops, saying why, otherwise.
+# a note on the Windows files and a link to the code signing policy. Stops,
+# saying why, otherwise.
 set -eu
 
 tag="${1:?usage: release-notes.sh TAG OUT}"

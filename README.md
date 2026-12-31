@@ -150,9 +150,12 @@ to build and test a change. A security problem goes through the
 
 ## Code signing policy
 
-The Windows program is signed. Free code signing provided by
-[SignPath.io](https://about.signpath.io/), certificate by
-[SignPath Foundation](https://signpath.org/).
+The Windows files are **not signed yet**. The project is applying to SignPath Foundation, which
+signs open-source programs for free. Once it is accepted, releases are signed under this
+policy:
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org).
 
 - **Authors and reviewers:** [pjrobot](https://github.com/pjrobot). A change from anyone
   else arrives as a pull request and is reviewed before it is merged.
@@ -160,17 +163,17 @@ The Windows program is signed. Free code signing provided by
   before it is signed.
 
 Only what the release workflow builds from this repository, on GitHub's own runners from a
-version tag, is signed.
+version tag, will be signed.
 
 **Privacy.** This program will not transfer any information to other networked systems
-unless specifically requested by the user or the person installing or operating it. The
-daemon opens no network connection at all: it talks to the firewall and to its own agent
-and CLI on the same machine.
+unless specifically requested by the user or the person installing or operating it. On Windows
+the tray app draws its window with Microsoft's WebView2, a part of Windows 11 that
+[Microsoft's privacy statement](https://www.microsoft.com/privacy/privacystatement) covers.
 
-**What it changes on your system.** Installing registers a service and, once that service
-first starts, adds desk-gate's own filters to the firewall; [Windows](docs/windows.md)
-says exactly what goes where. Uninstalling removes both and leaves your config; the same page
-says how.
+**What it changes on your system.** The Windows installer registers a service, adds desk-gate
+to the machine's `PATH`, and starts the tray app when you log in. The service adds desk-gate's
+own filters to the firewall when it first starts. Uninstalling removes all of that and leaves
+your config. [Windows](docs/windows.md) has the details.
 
 ## Licence
 

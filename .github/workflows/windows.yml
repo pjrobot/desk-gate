@@ -140,6 +140,18 @@ jobs:
         shell: bash
         run: pnpm tauri build --no-bundle -- --locked
 
+      # As for desk-gate.exe in `build`: a code-signing service wants every file
+      # of a release to carry the project's name and the same version.
+      - name: The program names the project and its version
+        shell: pwsh
+        run: |
+          $want = (Select-String -Path ../Cargo.toml -Pattern '^version = "(.*)"$' |
+            Select-Object -First 1).Matches.Groups[1].Value
+          $info = (Get-Item src-tauri/target/release/desk-gate-tray.exe).VersionInfo
+          $info | Format-List ProductName, ProductVersion, FileVersion, CompanyName, FileDescription
+          if ($info.ProductName -ne 'desk-gate') { throw "ProductName is '$($info.ProductName)'" }
+          if ($info.ProductVersion -ne $want) { throw "ProductVersion is '$($info.ProductVersion)', not $want" }
+
       # As for desk-gate.exe in `build`, except that Tauri links the C library
       # itself (api-ms-win-crt-*) from Windows, which has had it since 10. What a
       # new Windows lacks is the compiler's own runtime.
