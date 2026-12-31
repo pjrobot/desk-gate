@@ -36,7 +36,8 @@ Start with `desk-gate status`, `journalctl -u desk-gate -e` and, for idle,
   names that group differently, the cooldown never triggers and everything else works.
 - **A client still gets in.** `sudo nft list table inet desk_gate` shows who is gated and
   whether `open` holds an entry. A client behind NAT arrives from its host's address. A
-  user created after the daemon started is not gated until a restart.
+  user created after the daemon started is not gated until a restart. For a container, the
+  port to list is the one it is published at on this machine.
 - **Another tool flushed the firewall.** `nft flush ruleset`, or a firewall that reloads
   that way, removes desk-gate's table with everything else. The daemon reloads it,
   blocked, at its next tick, and logs a warning; until then nothing is refused.

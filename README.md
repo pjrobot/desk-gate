@@ -30,7 +30,8 @@ idle or logged out, and refuses them the moment you come back.
 - **You can always overrule it**, for half an hour or until you say.
 - **If it breaks, the clients stay out.** You never lose the GPU to a crashed daemon.
 
-It works with anything that listens on a TCP port: Ollama, llama.cpp, ComfyUI and the like.
+It works with anything that listens on a TCP port: Ollama, llama.cpp, ComfyUI and the like,
+in a container or not.
 
 <p align="center">
   <picture>
@@ -76,6 +77,10 @@ desk-gate config add ports 8188           # another service, besides Ollama's 11
 desk-gate status
 ```
 
+desk-gate only ever refuses; it doesn't put a service on your network. Ollama, for one, answers
+only its own machine until you set
+[`OLLAMA_HOST`](https://docs.ollama.com/faq#how-can-i-expose-ollama-on-my-network).
+
 Now lock the screen, and a request from the gated machine gets in. Open **desk-gate** from your
 applications menu to watch it and to overrule it.
 
@@ -107,8 +112,11 @@ journalctl -u desk-gate   # every change, and why
   daemon crashes or hangs, the clients are blocked within a minute.
 - **Work in flight gets to finish.** When the gate shuts, a connection already open has two
   minutes (`drain_seconds`) before it is cut.
-- **Two safety rules come before everything**, `allow` included: too little free memory, and, if
-  you switch it on, a pause after an AMD GPU has reset.
+- **Two safety rules come before everything**, `allow` included. Clients are blocked when less
+  than 8 GiB of memory is available, until there is 10 GiB again; on a machine with 16 GB you
+  will probably want that lower, in the app's settings or with
+  `desk-gate config set min_mem_available_mib 4096`. The other, if you switch it on, is a
+  pause after an AMD GPU has reset.
 
 ## What it has run on
 
@@ -126,6 +134,10 @@ you run it somewhere new, an issue saying what it printed is welcome.
 
 ## Limitations
 
+- It refuses clients; it doesn't unload anything. A model a client loaded stays in the GPU's
+  memory until its server lets go of it, which Ollama does after five idle minutes by default.
+- For a port a container publishes, list the port you published, not the one inside. A
+  container with an address of its own on your network (macvlan, say) is not gated.
 - Addresses are listed one by one: no networks (CIDRs).
 - Clients behind NAT or Docker's masquerading arrive from their host's address, so gating
   is per host, not per container.
