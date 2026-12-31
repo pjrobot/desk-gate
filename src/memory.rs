@@ -2,14 +2,15 @@
 
 const GIB: u64 = 1024;
 
-/// The memory floor in MiB where `desk-gate.toml` sets none: a sixth of the
-/// installed memory to the nearest GiB, from 2 to 8 GiB. 8 GiB where the
+/// The memory floor in MiB where `desk-gate.toml` sets none: a quarter of
+/// the installed memory to the nearest GiB, from 2 to 8 GiB. A starting point,
+/// not a measured figure. 8 GiB where the
 /// installed memory can't be read, which blocks sooner than any other.
 pub fn automatic_floor_mib(installed_mib: Option<u64>) -> u64 {
     let Some(installed) = installed_mib else {
         return 8 * GIB;
     };
-    let gib = installed.saturating_add(3 * GIB) / (6 * GIB);
+    let gib = installed.saturating_add(2 * GIB) / (4 * GIB);
     gib.clamp(2, 8) * GIB
 }
 
@@ -44,17 +45,18 @@ mod tests {
     }
 
     #[test]
-    fn the_automatic_floor_is_a_sixth_from_2_to_8_gib() {
+    fn the_automatic_floor_is_a_quarter_from_2_to_8_gib() {
         // Installed, and what is left of it for the system to report.
         for (installed, floor) in [
             (0, 2),
             (4 * GIB, 2),
             (8 * GIB, 2),
-            (16 * GIB, 3),
-            (15 * GIB + 400, 3),
-            (24 * GIB, 4),
-            (32 * GIB, 5),
-            (31 * GIB, 5),
+            (12 * GIB, 3),
+            (16 * GIB, 4),
+            (15 * GIB + 400, 4),
+            (24 * GIB, 6),
+            (32 * GIB, 8),
+            (31 * GIB, 8),
             (48 * GIB, 8),
             (46 * GIB + 900, 8),
             (128 * GIB, 8),
