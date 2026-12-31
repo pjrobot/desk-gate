@@ -8,12 +8,13 @@ a virtual machine, and not yet on a physical one.
 Each [release](https://github.com/pjrobot/desk-gate/releases) has an installer,
 `desk-gate-windows-x86_64.msi`, and the bare program, `desk-gate-windows-x86_64.exe`, each
 with a `.sha256` beside it. Neither is signed, so SmartScreen warns about them, and a machine
-with Smart App Control on refuses them.
+with Smart App Control on refuses them. The [code signing policy](../README.md#code-signing-policy)
+says what is planned.
 
 The installer puts desk-gate and the [tray app](tray-app.md) in
 `C:\Program Files\desk-gate`, adds that folder to the machine's `PATH`, puts the app in the
-Start menu, and runs `desk-gate service install`. It starts nothing. Then, from an
-elevated prompt:
+Start menu, has it start when anyone logs in, and runs `desk-gate service install`. It starts
+nothing itself. Then, from an elevated prompt:
 
 ```
 desk-gate service start

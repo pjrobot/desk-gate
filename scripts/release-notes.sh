@@ -5,7 +5,8 @@
 #
 # TAG must be `v` and the version in Cargo.toml, and CHANGELOG.md must have a
 # dated section for that version. OUT gets that section without its heading,
-# and a note on the Windows files. Stops, saying why, otherwise.
+# a note on the Windows files and a link to the code signing policy. Stops,
+# saying why, otherwise.
 set -eu
 
 tag="${1:?usage: release-notes.sh TAG OUT}"
@@ -37,4 +38,6 @@ cat >> "$out" <<'NOTE'
 They have run on Windows 11 in a virtual machine, not on a physical one. SmartScreen warns about them, and a machine with Smart App Control on
 refuses them. [docs/windows.md](https://github.com/pjrobot/desk-gate/blob/main/docs/windows.md)
 says what has been run.
+
+[Code signing policy](https://github.com/pjrobot/desk-gate#code-signing-policy)
 NOTE

@@ -12,6 +12,7 @@ The release candidates' notes are on the
 - Security: the D-Bus library is updated for
   [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740), through which another
   program on the same machine could cut desk-gate off from D-Bus or use up its memory.
+- On Windows, the tray app's file properties name the product as desk-gate, as the program's do.
 
 ## 0.2.1 (2026-12-29)
 

@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "desk-gate-tray",
+  "productName": "desk-gate",
   "mainBinaryName": "desk-gate-tray",
   "identifier": "io.github.pjrobot.desk-gate",
   "build": {
@@ -31,6 +31,7 @@
     "active": true,
     "targets": ["deb", "rpm", "appimage"],
     "category": "Utility",
+    "publisher": "desk-gate",
     "shortDescription": "Shows desk-gate's state and overrides it",
     "longDescription": "A tray app for desk-gate: shows whether automated clients are allowed onto this desktop's GPU services, and lets the person at the desk override the gate. It is a client of the desk-gate daemon and needs it installed.",
     "license": "MIT",
