@@ -7,7 +7,7 @@ test("the shell's findings are set out by port, in order", () => {
   expect(set.map(({ title, findings }) => [title, findings.length])).toEqual([
     ["The gate", 1],
     ["Port 8188", 1],
-    ["Port 11434", 3],
+    ["Port 11434", 4],
   ]);
   expect(set.flatMap(({ findings }) => findings)).toEqual(REPORT.findings);
   // Every outcome the shell sends has a word here.

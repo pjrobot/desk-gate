@@ -9,6 +9,7 @@ use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
+use crate::protocol::Refused;
 use crate::ruleset::Gate;
 use crate::session::DeskSession;
 
@@ -138,6 +139,12 @@ pub trait Enforcer {
 
     /// How many connections the gated clients have open to the gated ports.
     fn connections(&mut self) -> Result<usize>;
+
+    /// Whom the gate has refused since it was last loaded, or in the last
+    /// [`REMEMBERED`](crate::ruleset::REMEMBERED) seconds if that is less.
+    fn refusals(&mut self) -> Result<Vec<Refused>> {
+        Err(BackendError::new("refusals aren't counted on this system"))
+    }
 }
 
 /// Shuts the gate from outside the daemon: the `close` command, which the

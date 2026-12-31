@@ -14,7 +14,8 @@ use crate::control::{Asked, Control};
 use crate::decide::{Decision, Desk, Inputs, Limits, Reason, Session, Verdict, decide, desk_alone};
 use crate::gpu;
 use crate::platform::{BackendError, Enforcer, GpuFaultProbe, MemoryProbe, Result, SessionProbe};
-use crate::protocol::{DeskStatus, GpuFault, Status};
+use crate::protocol::{DeskStatus, GpuFault, Refusals, Status};
+use crate::ruleset::REMEMBERED;
 use crate::settings::{Change, Store};
 use crate::state::{STOPPED, State};
 
@@ -47,6 +48,8 @@ pub struct Daemon<E, S, M, G> {
     /// When the table was last put in place for another gate. Its clients'
     /// connections get the whole drain time from then.
     regated: u64,
+    /// Since when the table has counted refusals: loading it starts again.
+    counting: Option<u64>,
     /// What came of the changes made in this pass. Whoever asked hears it
     /// once the pass is over and `status` shows the change.
     answers: Vec<(Asked, std::result::Result<(), String>)>,
@@ -87,6 +90,7 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
             control,
             store: None,
             regated: 0,
+            counting: None,
             answers: Vec::new(),
             time,
             say,
@@ -173,6 +177,7 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
         let enforcer = &mut self.backends.enforcer;
         if regate {
             self.regated = now;
+            self.counting = None;
         }
         let kept = if regate
             && let Err(e) = enforcer
@@ -204,6 +209,7 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
 
     /// Puts the enforcement in place, blocked, before anything is decided.
     pub fn start(&mut self) -> Result<()> {
+        self.counting = None;
         self.backends.enforcer.load_blocked()
     }
 
@@ -341,6 +347,18 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
             }
         }
 
+        let counting = *self.counting.get_or_insert(now);
+        if view.refusals {
+            let read = self.backends.enforcer.refusals();
+            self.control.set_refusals(
+                read.map(|refused| Refusals {
+                    since: counting.max(now.saturating_sub(REMEMBERED)),
+                    refused,
+                })
+                .map_err(|e| e.to_string()),
+            );
+        }
+
         if changed {
             self.beat = now;
         } else if self.settings.heartbeat_seconds > 0
@@ -439,6 +457,7 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
         (self.say)(&format!(
             "warning: the firewall table could not be updated ({first}); reloading it blocked"
         ));
+        self.counting = None;
         enforcer
             .load_blocked()
             .and_then(|()| apply(enforcer))
@@ -513,7 +532,7 @@ mod tests {
     use crate::clock::Utc;
     use crate::control::tests::RunDir;
     use crate::control::{Control, Peer};
-    use crate::protocol::Request;
+    use crate::protocol::{Client, Refused, Request, Response};
     use crate::ruleset::Gate;
     use crate::session::DeskSession;
     use std::cell::RefCell;
@@ -524,16 +543,32 @@ mod tests {
 
     /// What the fakes report, and what the enforcer was told. Shared with the
     /// test so it can change the world between ticks.
-    #[derive(Default)]
     struct World {
         calls: Vec<String>,
         fail_updates: u32,
         fail_load: bool,
         connections: usize,
+        refusals: std::result::Result<Vec<Refused>, String>,
         session: Option<std::result::Result<Option<DeskSession>, String>>,
         memory_mib: Option<u64>,
         gpu: Option<std::result::Result<Option<f64>, String>>,
         log: Vec<String>,
+    }
+
+    impl Default for World {
+        fn default() -> Self {
+            Self {
+                calls: Vec::new(),
+                fail_updates: 0,
+                fail_load: false,
+                connections: 0,
+                refusals: Ok(Vec::new()),
+                session: None,
+                memory_mib: None,
+                gpu: None,
+                log: Vec::new(),
+            }
+        }
     }
 
     #[derive(Clone)]
@@ -567,6 +602,12 @@ mod tests {
 
         fn connections(&mut self) -> Result<usize> {
             Ok(self.0.borrow().connections)
+        }
+
+        fn refusals(&mut self) -> Result<Vec<Refused>> {
+            let mut world = self.0.borrow_mut();
+            world.calls.push("refusals".to_string());
+            world.refusals.clone().map_err(BackendError)
         }
     }
 
@@ -1287,5 +1328,78 @@ mod tests {
         assert!(ask(&mut rig, &floor, NOW + 1).ok);
         assert!(rig.state().contains("available memory below 40000 MiB"));
         assert_eq!(rig.calls(), ["close 120"]);
+    }
+
+    /// Asks from another thread, as the socket does, and ticks when woken.
+    fn refusals(rig: &mut Rig, now: u64) -> Response {
+        let (wake, woken) = std::sync::mpsc::channel();
+        let control = Arc::clone(&rig.control);
+        let stranger = Peer {
+            uid: 4242,
+            connection: 1,
+        };
+        let asking = std::thread::spawn(move || {
+            control.handle(&Request::Refusals, stranger, now, &|| {
+                wake.send(()).unwrap()
+            })
+        });
+        // Not woken when a recent reading answers.
+        if woken.recv().is_ok() {
+            rig.tick(now);
+        }
+        asking.join().unwrap()
+    }
+
+    #[test]
+    fn who_was_refused_is_read_when_someone_asks_and_not_every_time() {
+        let mut rig = Rig::new();
+        rig.in_use();
+        rig.daemon.start().unwrap();
+        rig.tick(NOW);
+        assert!(!rig.calls().contains(&"refusals".to_string()));
+        let refused = vec![Refused {
+            client: Client::Uid(947),
+            port: 11434,
+            times: 3,
+            last: NOW + 5,
+        }];
+        rig.world.borrow_mut().refusals = Ok(refused.clone());
+        let said = refusals(&mut rig, NOW + 10).refusals.unwrap();
+        assert_eq!((said.since, said.refused), (NOW, refused));
+        // Asked again at once, the firewall is left alone.
+        assert!(refusals(&mut rig, NOW + 10).ok);
+        let read = rig.calls().iter().filter(|c| *c == "refusals").count();
+        assert_eq!(read, 1);
+    }
+
+    #[test]
+    fn refusals_count_from_the_last_load_and_no_more_than_a_day() {
+        let mut rig = Rig::new();
+        rig.in_use();
+        rig.daemon.start().unwrap();
+        rig.tick(NOW);
+        // The table went, and was loaded again.
+        rig.world.borrow_mut().fail_updates = 1;
+        rig.tick(NOW + 50);
+        let said = refusals(&mut rig, NOW + 60).refusals.unwrap();
+        assert_eq!(said.since, NOW + 50);
+
+        let mut rig = Rig::new();
+        rig.in_use();
+        rig.daemon.start().unwrap();
+        rig.tick(NOW);
+        let later = NOW + 3 * REMEMBERED;
+        let said = refusals(&mut rig, later).refusals.unwrap();
+        assert_eq!(said.since, later - REMEMBERED);
+    }
+
+    #[test]
+    fn refusals_that_cannot_be_read_are_an_error_to_whoever_asked_alone() {
+        let mut rig = Rig::new();
+        rig.in_use();
+        rig.world.borrow_mut().refusals = Err("nft: no".to_string());
+        let said = refusals(&mut rig, NOW);
+        assert_eq!(said.error.as_deref(), Some("nft: no"));
+        assert!(rig.state().starts_with("blocked "));
     }
 }

@@ -3,7 +3,7 @@
 
 use desk_gate::check::{self, Finding};
 use desk_gate::clock::SystemZone;
-use desk_gate::protocol::Request;
+use desk_gate::protocol::{Refusals, Request};
 use serde::Serialize;
 
 use crate::gate::Gate;
@@ -23,6 +23,13 @@ fn unable(error: String) -> Report {
     }
 }
 
+/// Whom the gate refused, if the daemon counts it.
+fn refusals() -> Option<Refusals> {
+    transport::ask(&transport::endpoint(), &Request::Refusals)
+        .ok()?
+        .refusals
+}
+
 /// Looks. It can take a few seconds, when a service doesn't answer.
 pub fn run() -> Report {
     let endpoint = transport::endpoint();
@@ -39,7 +46,7 @@ pub fn run() -> Report {
     match (answer.settings, answer.error) {
         (Some(settings), None) => Report {
             error: None,
-            findings: check::run(&status, &settings),
+            findings: check::run(&status, &settings, refusals().as_ref(), &SystemZone::new()),
         },
         (_, error) => unable(error.unwrap_or_else(|| "the daemon gave no answer".to_string())),
     }
@@ -77,6 +84,12 @@ mod tests {
                     Some(
                         "If it is ComfyUI: start it with --listen 0.0.0.0. Everyone on your network can use it then: desk-gate stops only the clients you list.",
                     ),
+                ),
+                finding(
+                    Some(11434),
+                    Outcome::Note,
+                    "192.0.2.10 was refused 3 times, last at 18:08.",
+                    None,
                 ),
                 finding(
                     Some(11434),

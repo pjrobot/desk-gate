@@ -12,9 +12,10 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::clock::{self, LocalTime};
 use crate::platform::{self, Connection};
-use crate::protocol::{Settings, Status};
-use crate::{clients, services};
+use crate::protocol::{Client, Refusals, Settings, Status};
+use crate::{clients, config, services};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -67,8 +68,14 @@ pub enum Answer {
 }
 
 /// Everything there is to say about the gate and the ports behind it. Each
-/// port's findings end at its first problem.
-pub fn run(status: &Status, settings: &Settings) -> Vec<Finding> {
+/// port's findings end at its first problem. `refusals` is `None` where the
+/// daemon doesn't count them.
+pub fn run(
+    status: &Status,
+    settings: &Settings,
+    refusals: Option<&Refusals>,
+    time: &dyn LocalTime,
+) -> Vec<Finding> {
     let mut findings = vec![gate(status, settings)];
     let listeners = match platform::listeners() {
         Ok(listeners) => listeners,
@@ -82,6 +89,7 @@ pub fn run(status: &Status, settings: &Settings) -> Vec<Finding> {
     let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
     #[cfg(not(target_os = "linux"))]
     let passwd = String::new();
+    let now = clock::now();
     // A service that doesn't answer takes a while to give up on, so they are
     // asked side by side.
     std::thread::scope(|scope| {
@@ -91,6 +99,10 @@ pub fn run(status: &Status, settings: &Settings) -> Vec<Finding> {
             .filter_map(|port| port.parse().ok())
             .map(|port| {
                 let (listeners, connections, passwd) = (&listeners, &connections, &passwd);
+                let refused = refusals.map(|all| Refused {
+                    since: moment(all.since, now, time),
+                    clients: refused(all, passwd, settings, port, now, time),
+                });
                 scope.spawn(move || {
                     let seen = Seen {
                         listeners: listeners
@@ -100,6 +112,7 @@ pub fn run(status: &Status, settings: &Settings) -> Vec<Finding> {
                             .collect(),
                         connected: connected(connections, passwd, settings, port),
                         shut: status.verdict != "allowed",
+                        refused,
                     };
                     behind(port, &seen, settings, &ask)
                 })
@@ -166,11 +179,66 @@ fn connected(
     machines.chain(accounts).collect()
 }
 
+/// Whom the gate refused at `port`, how often and when, a line for each.
+fn refused(
+    refusals: &Refusals,
+    passwd: &str,
+    settings: &Settings,
+    port: u16,
+    now: u64,
+    time: &dyn LocalTime,
+) -> Vec<String> {
+    refusals
+        .refused
+        .iter()
+        .filter(|refused| refused.port == port)
+        .map(|refused| {
+            let client = match refused.client {
+                Client::Address(address) => address.to_string(),
+                // As the settings name it.
+                Client::Uid(uid) => settings
+                    .users
+                    .iter()
+                    .find(|user| {
+                        config::resolve_uids(std::slice::from_ref(user), passwd).contains(&uid)
+                    })
+                    .cloned()
+                    .unwrap_or_else(|| format!("uid {uid}")),
+            };
+            let last = moment(refused.last, now, time);
+            match refused.times {
+                1 => format!("{client} was refused once, at {last}."),
+                times => format!("{client} was refused {times} times, last at {last}."),
+            }
+        })
+        .collect()
+}
+
+/// A time in the last day: `18:08`, or `Mon 18:08` if it was not today.
+fn moment(at: u64, now: u64, time: &dyn LocalTime) -> String {
+    let (hhmm, day) = (time.hhmm(at), time.day_hhmm(at));
+    let weekday = |text: &str| text.split(' ').next().map(str::to_string);
+    if weekday(&day) == weekday(&time.day_hhmm(now)) {
+        hhmm
+    } else {
+        day
+    }
+}
+
+/// Whom the gate refused at one port.
+struct Refused {
+    /// Since when it has counted.
+    since: String,
+    clients: Vec<String>,
+}
+
 /// What this machine shows of one port.
 struct Seen {
     listeners: Vec<SocketAddr>,
     connected: Vec<String>,
     shut: bool,
+    /// Absent where refusals aren't counted.
+    refused: Option<Refused>,
 }
 
 fn behind(
@@ -181,6 +249,13 @@ fn behind(
 ) -> Vec<Finding> {
     let mut findings = Vec::new();
     let finding = |outcome, says: String| Finding::new(Some(port), outcome, says);
+
+    // The gate comes before the service, so this is true whatever is behind.
+    if let Some(refused) = &seen.refused {
+        for says in &refused.clients {
+            findings.push(finding(Outcome::Note, says.clone()));
+        }
+    }
 
     let Some(&first) = seen.listeners.first() else {
         findings.push(
@@ -203,17 +278,23 @@ fn behind(
             format!("Connected now: {}.", seen.connected.join(", ")),
         ));
     } else if gates_machines(settings) || gates_accounts(settings) {
-        let none = finding(
-            Outcome::Note,
-            "No gated client is connected to it now.".to_string(),
-        );
-        findings.push(if seen.shut {
-            none
-        } else {
-            none.advise(
-                "If one is trying, it doesn't get this far: check the address it uses, any other \
-                 firewall here, and the network.",
-            )
+        let none = |says: &str| finding(Outcome::Note, says.to_string());
+        let look = "check the address it uses, any other firewall here, and the network.";
+        findings.push(match &seen.refused {
+            // They do get this far.
+            Some(refused) if !refused.clients.is_empty() => {
+                none("No gated client is connected to it now.")
+            }
+            Some(refused) if seen.shut => none(&format!(
+                "No gated client is connected to it now, and none has been refused since {}.",
+                refused.since
+            ))
+            .advise(format!(
+                "If one has tried since then, it didn't get this far: {look}"
+            )),
+            None if seen.shut => none("No gated client is connected to it now."),
+            _ => none("No gated client is connected to it now.")
+                .advise(format!("If one is trying, it doesn't get this far: {look}")),
         });
     }
 
@@ -429,7 +510,8 @@ mod tests {
     use std::net::TcpListener;
 
     use super::*;
-    use crate::protocol::Value;
+    use crate::clock::Utc;
+    use crate::protocol::{self, Value};
 
     fn settings(sources: &[&str], users: &[&str]) -> Settings {
         let own = |list: &[&str]| list.iter().map(ToString::to_string).collect();
@@ -455,6 +537,7 @@ mod tests {
             listeners: listeners.iter().map(|l| l.parse().unwrap()).collect(),
             connected: connected.iter().map(ToString::to_string).collect(),
             shut,
+            refused: None,
         }
     }
 
@@ -538,6 +621,81 @@ mod tests {
             assert_eq!(found[1].outcome, Outcome::Note);
             assert_eq!(found[1].advice.is_some(), advised);
         }
+    }
+
+    #[test]
+    fn a_refused_client_has_arrived_and_one_that_was_not_may_never_have() {
+        let machines = settings(&["192.0.2.10"], &[]);
+        let look = |shut, listeners: &[&str], clients: &[&str]| {
+            let seen = Seen {
+                refused: Some(Refused {
+                    since: "18:00".to_string(),
+                    clients: clients.iter().map(ToString::to_string).collect(),
+                }),
+                ..seen(listeners, &[], shut)
+            };
+            behind(11434, &seen, &machines, &|_, _, _| page("hello"))
+        };
+        let open = ["0.0.0.0:11434"];
+        for shut in [true, false] {
+            let found = look(shut, &open, &["It was refused once, at 18:08."]);
+            assert_eq!(found[0].says, "It was refused once, at 18:08.");
+            assert_eq!(found[2].says, "No gated client is connected to it now.");
+            assert_eq!(found[2].advice, None);
+        }
+        let found = look(true, &open, &[]);
+        assert_eq!(
+            found[1].says,
+            "No gated client is connected to it now, and none has been refused since 18:00."
+        );
+        assert!(found[1].advice.is_some());
+        // An open gate refuses nobody, so that says nothing.
+        let found = look(false, &open, &[]);
+        assert_eq!(found[1].says, "No gated client is connected to it now.");
+        assert!(found[1].advice.is_some());
+        // It is said even where nothing is listening.
+        let found = look(true, &[], &["It was refused once, at 18:08."]);
+        assert_eq!(found.len(), 2);
+    }
+
+    #[test]
+    fn a_refusal_is_worded_with_its_client_count_and_time() {
+        const NOW: u64 = 1_797_844_320; // Mon 09:12 UTC
+        let refused_one = |client, port, times, last| protocol::Refused {
+            client,
+            port,
+            times,
+            last,
+        };
+        let refusals = Refusals {
+            since: NOW - 60,
+            refused: vec![
+                refused_one(
+                    Client::Address("192.0.2.10".parse().unwrap()),
+                    11434,
+                    3,
+                    NOW - 240,
+                ),
+                refused_one(Client::Uid(969), 11434, 1, NOW - 36_000),
+                refused_one(Client::Uid(5), 11434, 2, NOW),
+                refused_one(Client::Uid(969), 8188, 9, NOW),
+            ],
+        };
+        assert_eq!(
+            refused(
+                &refusals,
+                "ci-runner:x:969:969::/:/usr/bin/nologin\n",
+                &settings(&["192.0.2.10"], &["ci-runner"]),
+                11434,
+                NOW,
+                &Utc
+            ),
+            [
+                "192.0.2.10 was refused 3 times, last at 09:08.",
+                "ci-runner was refused once, at Sun 23:12.",
+                "uid 5 was refused 2 times, last at 09:12.",
+            ]
+        );
     }
 
     #[test]

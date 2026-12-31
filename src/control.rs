@@ -5,7 +5,7 @@
 //! [`Control::handle`] answers one request from one peer. The peer's uid
 //! comes from the socket (`SO_PEERCRED`), never from the request:
 //!
-//! - anyone may ask for the status;
+//! - anyone may ask for the status, and whom the gate refused;
 //! - an idle report counts only from the user whose session is at the desk;
 //! - an override is taken only from that user or root, and so is a change to
 //!   the settings;
@@ -17,7 +17,7 @@ use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::decide::{Mode, Override};
-use crate::protocol::{Request, Response, Settings, Status};
+use crate::protocol::{Refusals, Request, Response, Settings, Status};
 use crate::settings::Change;
 
 /// An idle report counts for this long after it was last repeated. The agent
@@ -33,6 +33,10 @@ const ACT_WAIT: Duration = Duration::from_secs(3);
 /// How long a change to the settings waits to be made. Loading the firewall
 /// table takes longer than renewing it.
 const CHANGE_WAIT: Duration = Duration::from_secs(6);
+
+/// Who was refused is read from the firewall at most this often. Anyone may
+/// ask, and each reading is a run of the decision loop.
+const READING_LASTS: Duration = Duration::from_secs(1);
 
 /// The refusals, as the daemon words them. The CLI adds what to do next.
 pub const NOT_THE_DESK: &str = "only the user at the desk, or root, may override the gate";
@@ -80,6 +84,10 @@ struct Inner {
     changes: VecDeque<Asked>,
     /// What came of each, for the thread that is waiting to answer.
     outcomes: HashMap<u64, Option<Result<(), String>>>,
+    /// Someone is waiting to hear whom the gate refused.
+    refusals_wanted: bool,
+    /// The last reading of it, and when that was.
+    refusals: Option<(Instant, Result<Refusals, String>)>,
 }
 
 /// A change to the settings that someone who may has asked for.
@@ -115,6 +123,8 @@ pub struct TickView {
     pub override_: Option<Override>,
     /// The desk's own agent currently reports it idle.
     pub idle: bool,
+    /// Someone asks whom the gate refused.
+    pub refusals: bool,
     seq: u64,
 }
 
@@ -212,6 +222,7 @@ impl Control {
             }
             Request::Auto => self.steer(peer, None, wake),
             Request::Settings => self.settings_response(),
+            Request::Refusals => self.refusals_response(wake),
             Request::Add { .. } | Request::Remove { .. } | Request::Set { .. } => {
                 match Change::of(request) {
                     Some(change) => self.change(peer, change, wake),
@@ -229,6 +240,45 @@ impl Control {
             },
             None => Response::error(NO_STATE),
         }
+    }
+
+    /// Has the decision loop read whom the gate refused, unless it just did.
+    fn refusals_response(&self, wake: &dyn Fn()) -> Response {
+        let recent = |inner: &Inner| {
+            inner
+                .refusals
+                .as_ref()
+                .filter(|(at, _)| at.elapsed() < READING_LASTS)
+                .map(|(_, read)| read.clone())
+        };
+        let mut read = {
+            let mut inner = self.lock();
+            let read = recent(&inner);
+            inner.refusals_wanted |= read.is_none();
+            read
+        };
+        if read.is_none() {
+            wake();
+            let (inner, _) = self
+                .ticked
+                .wait_timeout_while(self.lock(), ACT_WAIT, |inner| recent(inner).is_none())
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            read = recent(&inner);
+        }
+        match read {
+            Some(Ok(refusals)) => Response {
+                refusals: Some(refusals),
+                ..Response::ok()
+            },
+            Some(Err(why)) => Response::error(why),
+            None => Response::error("the daemon is busy: try again"),
+        }
+    }
+
+    /// What the decision loop read of whom the gate refused.
+    pub fn set_refusals(&self, read: Result<Refusals, String>) {
+        self.lock().refusals = Some((Instant::now(), read));
+        self.ticked.notify_all();
     }
 
     /// Hands a change to the decision loop, which alone touches the
@@ -384,6 +434,7 @@ impl Control {
         TickView {
             override_: inner.override_,
             idle,
+            refusals: std::mem::take(&mut inner.refusals_wanted),
             seq: inner.asked,
         }
     }

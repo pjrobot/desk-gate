@@ -847,7 +847,10 @@ fn check(json: bool) -> ExitCode {
     let (Some(status), Some(settings)) = (status, settings) else {
         return fail("the daemon gave no answer");
     };
-    let findings = check::run(&status, &settings);
+    // A daemon that can't say, as one from before an upgrade, is no reason to
+    // leave out the rest.
+    let refusals = ask(Request::Refusals).ok().and_then(|r| r.refusals);
+    let findings = check::run(&status, &settings, refusals.as_ref(), &SystemZone::new());
     if json {
         // Plain values only: this cannot fail.
         println!("{}", serde_json::to_string(&findings).unwrap_or_default());

@@ -358,8 +358,8 @@ publishes nothing.
   `src/daemon.rs`), never "everything it doesn't know": the directory is whatever
   `DESK_GATE_RUN` says.
 - **(Tray app) A client only.** It never touches the firewall, holds no privileges, and sends
-  the daemon nothing but `status`, `override`, `auto`, `settings`, `add`, `remove` and `set`. Who may
-  do what is the daemon's decision; a refusal is shown in the daemon's words. Beside the daemon
+  the daemon nothing but `status`, `override`, `auto`, `settings`, `refusals`, `add`,
+  `remove` and `set`. Who may do what is the daemon's decision; a refusal is shown in the daemon's words. Beside the daemon
   it talks only to the services on the gated ports, for the connection check, with GETs that
   change nothing.
 - **(Tray app) The protocol's types are not copied.** The shell uses the root crate's. The
@@ -382,6 +382,11 @@ publishes nothing.
 - The `open` and `drain` sets hold one element, `tcp`, as a flag with a timeout; the rules
   test `meta l4proto` against them. `add element` alone does not renew a timeout, which is
   why every update flushes the set first, in the same transaction.
+- **Counting a refusal is a rule of its own, before the one that refuses.** A set that is full
+  ends the rule it is in, so `update @refused4 {...} reject` would let the client in. The sets'
+  timeouts stop while the machine is suspended: `Awake` in `src/platform/linux/nft.rs` turns
+  them into times. One `nft` run listing two sets fails on some of them, so the whole table is
+  listed.
 - The rules that reset established connections must never match a reset
   (`tcp flags & rst != rst`): the reset one chain sends passes through the other, and
   rejecting it there would swallow it.

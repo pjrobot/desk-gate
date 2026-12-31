@@ -2,8 +2,8 @@
 //!
 //! Text, not `nft -j`: the text syntax is the one nftables documents and
 //! every build of `nft` accepts (JSON needs a build with libjansson), it is
-//! what an operator sees in `nft list table inet desk_gate`, and nothing here
-//! needs to read nft's output back.
+//! what an operator sees in `nft list table inet desk_gate`. One thing is read
+//! back from that listing: who was refused ([`refused`]).
 //!
 //! The table is desk-gate's own, `inet desk_gate`, hooked before a distro
 //! firewall (priority `filter - 5`). Two sets carry the state, and both only
@@ -22,14 +22,25 @@
 //! matched by the port the client asked for, in `forward` and in `output`.
 //! What this machine only routes is not redirected, and is left alone.
 //!
-//! Both expire by themselves, so a daemon that dies or hangs, open or
+//! Each rule that refuses has one before it that only counts, in the sets
+//! `refused4`, `refused6` and `refused_uids`: an element for each client and
+//! port, with a counter, that expires a day after the last refusal. It is a
+//! rule of its own because a set that can't take an element ends the rule it
+//! is in, and the refusal must not depend on that.
+//!
+//! `open` and `drain` expire by themselves, so a daemon that dies or hangs, open or
 //! mid-drain, leaves the clients first blocked and then cut off, with no
 //! further help from it.
 
 use std::fmt::Write as _;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
+use crate::protocol::Client;
+
 pub const TABLE: &str = "inet desk_gate";
+
+/// How long a refusal is remembered, in seconds.
+pub const REMEMBERED: u64 = 86_400;
 
 /// Who is gated, and on which ports.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,7 +97,17 @@ impl Gate {
         // `tcp flags & rst != rst`: a reset is never answered with a reset,
         // so rejecting one only drops it, and the resets these rules send
         // pass through the other chain on their way.
-        let new = "meta l4proto != @open ct state new reject with tcp reset";
+        let refuse = |matched: String, set: &str, client: &str, port: &str| {
+            let new = format!("{matched} meta l4proto != @open ct state new");
+            format!(
+                "{new} update @{set} {{ {client} . {port} counter }}
+        {new} reject with tcp reset"
+            )
+        };
+        let here = "tcp dport";
+        let asked = "ct original proto-dst";
+        let counted =
+            format!("size 65535\n        flags dynamic,timeout\n        timeout {REMEMBERED}s");
         let old = "meta l4proto != @drain tcp flags & rst != rst ct state established reject with tcp reset";
         format!(
             "table {TABLE}
@@ -109,17 +130,29 @@ table {TABLE} {{
         type inet_proto
         flags timeout{draining}
     }}
+    set refused4 {{
+        type ipv4_addr . inet_service
+        {counted}
+    }}
+    set refused6 {{
+        type ipv6_addr . inet_service
+        {counted}
+    }}
+    set refused_uids {{
+        typeof meta skuid . tcp dport
+        {counted}
+    }}
     chain input {{
         type filter hook input priority filter - 5; policy accept;
-        tcp dport {ports} ip saddr @gated4 {new}
-        tcp dport {ports} ip6 saddr @gated6 {new}
+        {input4}
+        {input6}
         tcp dport {ports} ip saddr @gated4 {old}
         tcp dport {ports} ip6 saddr @gated6 {old}
     }}
     chain forward {{
         type filter hook forward priority filter - 5; policy accept;
-        {redirected} ip saddr @gated4 {new}
-        {redirected} ip6 saddr @gated6 {new}
+        {forward4}
+        {forward6}
         {redirected} ip saddr @gated4 {old}
         {redirected} ip6 saddr @gated6 {old}
         {redirected} ip daddr @gated4 {old}
@@ -127,9 +160,9 @@ table {TABLE} {{
     }}
     chain output {{
         type filter hook output priority filter - 5; policy accept;
-        tcp dport {ports} meta skuid @gated_uids {new}
+        {output}
         tcp dport {ports} meta skuid @gated_uids {old}
-        {redirected} meta skuid @gated_uids {new}
+        {output_redirected}
         {redirected} meta skuid @gated_uids {old}
         tcp sport {ports} ip daddr @gated4 {old}
         tcp sport {ports} ip6 daddr @gated6 {old}
@@ -139,6 +172,42 @@ table {TABLE} {{
             v4 = elements(&self.v4),
             v6 = elements(&self.v6),
             uids = elements(&self.uids),
+            input4 = refuse(
+                format!("tcp dport {ports} ip saddr @gated4"),
+                "refused4",
+                "ip saddr",
+                here
+            ),
+            input6 = refuse(
+                format!("tcp dport {ports} ip6 saddr @gated6"),
+                "refused6",
+                "ip6 saddr",
+                here
+            ),
+            forward4 = refuse(
+                format!("{redirected} ip saddr @gated4"),
+                "refused4",
+                "ip saddr",
+                asked
+            ),
+            forward6 = refuse(
+                format!("{redirected} ip6 saddr @gated6"),
+                "refused6",
+                "ip6 saddr",
+                asked
+            ),
+            output = refuse(
+                format!("tcp dport {ports} meta skuid @gated_uids"),
+                "refused_uids",
+                "meta skuid",
+                here
+            ),
+            output_redirected = refuse(
+                format!("{redirected} meta skuid @gated_uids"),
+                "refused_uids",
+                "meta skuid",
+                asked
+            ),
         )
     }
 
@@ -165,6 +234,54 @@ table {TABLE} {{
         set_flag(&mut batch, "drain", drain_left);
         batch
     }
+}
+
+/// What the table counted of one client at one port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Count {
+    pub client: Client,
+    pub port: u16,
+    pub times: u64,
+    /// Seconds since the last one, by a clock that stops while the machine
+    /// is suspended.
+    pub ago: u64,
+}
+
+/// The refusals in what `nft -n list table inet desk_gate` prints. An element
+/// is `192.0.2.10 . 11434 counter packets 3 bytes 180 expires 86397s`; what
+/// doesn't read as one is left out.
+pub fn refused(listing: &str) -> Vec<Count> {
+    listing
+        .split("set refused")
+        .skip(1)
+        .filter_map(|set| {
+            // The set's own block, and in it the elements.
+            let set = set.split("chain ").next()?;
+            let (_, elements) = set.split_once("elements = {")?;
+            Some(elements.split('}').next()?.split(','))
+        })
+        .flatten()
+        .filter_map(count)
+        .collect()
+}
+
+fn count(element: &str) -> Option<Count> {
+    let words: Vec<&str> = element.split_whitespace().collect();
+    let after = |name| words.iter().skip_while(|word| **word != name).nth(1);
+    let &[client, ".", port, ..] = words.as_slice() else {
+        return None;
+    };
+    let client = match client.parse() {
+        Ok(uid) => Client::Uid(uid),
+        Err(_) => Client::Address(client.parse().ok()?),
+    };
+    let left: u64 = after("expires")?.strip_suffix('s')?.parse().ok()?;
+    Some(Count {
+        client,
+        port: port.parse().ok()?,
+        times: after("packets")?.parse().ok()?,
+        ago: REMEMBERED.saturating_sub(left),
+    })
 }
 
 /// Empties `set`, and with a timeout puts `tcp` back for that long. Emptying
@@ -213,6 +330,101 @@ mod tests {
             "tcp dport 11434 meta skuid @gated_uids meta l4proto != @open ct state new reject with tcp reset"
         ));
         assert!(rules.contains("type ipv4_addr\n        elements = { 192.0.2.10 }"));
+    }
+
+    /// A rule ends where a set can't take an element, so counting in the
+    /// rule that refuses would let the client in then.
+    #[test]
+    fn every_refusal_is_counted_in_a_rule_of_its_own_before_it() {
+        let rules = Gate {
+            v6: vec!["2001:db8::10".parse().unwrap()],
+            uids: vec![947],
+            ..gate()
+        }
+        .load();
+        let lines: Vec<&str> = rules.lines().collect();
+        let mut refusals = 0;
+        for (at, line) in lines.iter().enumerate() {
+            let Some(matched) = line.strip_suffix(" ct state new reject with tcp reset") else {
+                assert!(
+                    !line.contains("update @") || !line.contains("reject"),
+                    "{line}"
+                );
+                continue;
+            };
+            refusals += 1;
+            let counted = lines[at - 1]
+                .strip_prefix(matched)
+                .and_then(|rest| rest.strip_prefix(" ct state new update @refused"));
+            assert!(counted.is_some(), "{line}");
+        }
+        assert_eq!(refusals, 6);
+    }
+
+    #[test]
+    fn the_refusals_are_read_from_the_listing() {
+        // nft 1.1.6's, which adds the comment; the rest is the same from 1.0.2.
+        let listing = "table inet desk_gate {
+\tset gated4 {
+\t\ttype ipv4_addr
+\t\telements = { 192.0.2.10, 192.0.2.11 }
+\t}
+
+\tset drain {
+\t\ttype inet_proto
+\t\tflags timeout
+\t\telements = { 6 timeout 120s expires 90s }
+\t}
+
+\tset refused4 {
+\t\ttype ipv4_addr . inet_service
+\t\tsize 65535\t# count 2
+\t\tflags dynamic,timeout
+\t\ttimeout 86400s
+\t\telements = { 192.0.2.10 . 11434 counter packets 3 bytes 180 expires 86397s,
+\t\t\t     192.0.2.11 . 8080 counter packets 1 bytes 60 expires 0s }
+\t}
+
+\tset refused6 {
+\t\ttype ipv6_addr . inet_service
+\t\tsize 65535
+\t\tflags dynamic,timeout
+\t\ttimeout 86400s
+\t}
+
+\tset refused_uids {
+\t\ttypeof meta skuid . tcp dport
+\t\tsize 65535
+\t\tflags dynamic,timeout
+\t\ttimeout 86400s
+\t\telements = { 947 . 11434 counter packets 2 bytes 120 expires 86400s }
+\t}
+
+\tchain input {
+\t\ttcp dport { 8080, 11434 } ip saddr @gated4 update @refused4 { ip saddr . tcp dport counter }
+\t}
+}
+";
+        let count = |client: Client, port, times, ago| Count {
+            client,
+            port,
+            times,
+            ago,
+        };
+        let address = |text: &str| Client::Address(text.parse().unwrap());
+        assert_eq!(
+            refused(listing),
+            [
+                count(address("192.0.2.10"), 11434, 3, 3),
+                count(address("192.0.2.11"), 8080, 1, 86_400),
+                count(Client::Uid(947), 11434, 2, 0),
+            ]
+        );
+        assert_eq!(refused(""), []);
+        assert_eq!(
+            refused("set refused4 {\nelements = { 192.0.2.10 . 80 }\n}"),
+            []
+        );
     }
 
     #[test]
@@ -292,7 +504,7 @@ mod tests {
             assert!(!line.contains("@open"), "{line}");
         }
         assert_eq!(rules.matches("ct state established").count(), 10);
-        assert_eq!(rules.matches("ct state new").count(), 6);
+        assert_eq!(rules.matches("ct state new reject").count(), 6);
     }
 
     #[test]
@@ -301,9 +513,9 @@ mod tests {
         let forward = rules
             .split("chain forward {")
             .nth(1)
-            .and_then(|rest| rest.split('}').next())
+            .and_then(|rest| rest.split("chain output {").next())
             .unwrap();
-        for line in forward.lines().filter(|l| l.contains("reject")) {
+        for line in forward.lines().filter(|l| l.contains("ct state")) {
             assert!(
                 line.contains("ct status dnat ct original proto-dst 11434 "),
                 "{line}"
