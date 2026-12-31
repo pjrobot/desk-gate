@@ -5,7 +5,7 @@ user + network namespace; see there for what it needs.
 It checks what unit tests can't: that nft accepts the ruleset, that the rules
 refuse and reset the right connections and nobody else's, that the gate shuts
 by itself when the daemon is killed, that SOCK_DESTROY cuts connections at the
-drain deadline, that the daemon tells peers apart by uid, that it tells
+drain deadline, that ports published for a container are gated too, that the daemon tells peers apart by uid, that it tells
 systemd it is ready only once the table is loaded, and that a stop arriving in
 the middle of a firewall update is still a clean stop.
 """
@@ -29,6 +29,14 @@ GATED_UID = 2000
 OTHER_UID = 2001
 POLL, TTL, DRAIN = 1, 3, 4
 LATER = "192.0.2.77"  # gated only once the daemon runs
+# Another machine, and a container this one publishes ports of, each in a
+# network namespace of its own.
+FAR4, FAR6 = "198.51.100.10", "2001:db8:1::10"  # gated
+STRANGER4 = "198.51.100.11"  # the same machine's other address, not gated
+HOST4, HOST6 = "198.51.100.1", "2001:db8:1::1"
+BOX4, BOX6 = "203.0.113.2", "2001:db8:2::2"
+MAPPED, INSIDE = 8080, 5000  # a listed port, and the unlisted one it reaches in the container
+UNLISTED = 9090  # reaches the container's PORT, and is not one of the gated ports
 
 NFT = shutil.which("nft", path="/usr/sbin:/usr/bin:/sbin") or "nft"
 failures = []
@@ -168,7 +176,7 @@ else:
     s = socket.socket()
     s.settimeout(3)
     try:
-        s.connect(("127.0.0.1", int(sys.argv[2])))
+        s.connect((sys.argv[3] if len(sys.argv) > 3 else "127.0.0.1", int(sys.argv[2])))
     except OSError as e:
         print(type(e).__name__, flush=True)
         sys.exit()
@@ -218,6 +226,80 @@ def ask_as(uid, run, request):
     return json.loads(out)
 
 
+PEER = r"""
+import json, socket, sys, threading, time
+held = {}
+def serve(port):
+    l = socket.socket(socket.AF_INET6); l.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    l.bind(("::", port)); l.listen(64)
+    def echo(c):
+        try:
+            while (b := c.recv(1)): c.sendall(b)
+        except OSError: pass
+    def accept():
+        while True: threading.Thread(target=echo, args=(l.accept()[0],), daemon=True).start()
+    threading.Thread(target=accept, daemon=True).start()
+def connect(name, source, to, port):
+    s = socket.socket(socket.AF_INET6 if ":" in to else socket.AF_INET); s.settimeout(3)
+    try: s.bind((source, 0)); s.connect((to, port))
+    except OSError as e: return type(e).__name__
+    held[name] = s; return "connected"
+def echoes(name):
+    try: held[name].sendall(b"x"); return held[name].recv(1) == b"x"
+    except OSError: return False
+print("ready", flush=True)
+for line in sys.stdin:
+    what, *args = json.loads(line)
+    print(json.dumps({"serve": serve, "connect": connect, "echoes": echoes}[what](*args)), flush=True)
+"""
+
+
+class Peer:
+    """A process in a network namespace of its own, joined to this one by a
+    veth pair, that connects or serves when asked."""
+
+    def __init__(self, link, ours, theirs):
+        self.process = subprocess.Popen(["unshare", "--net", "python3", "-c", PEER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.process.stdout.readline()
+        pid = str(self.process.pid)
+        there = ["nsenter", f"--net=/proc/{pid}/ns/net", "ip"]
+        sh("ip", "link", "add", link, "type", "veth", "peer", "name", "eth0", "netns", pid)
+        for address in ours:
+            sh("ip", "addr", "add", address, "dev", link, *(["nodad"] if ":" in address else []))
+        sh("ip", "link", "set", link, "up")
+        for address in theirs:
+            sh(*there, "addr", "add", address, "dev", "eth0", *(["nodad"] if ":" in address else []))
+        sh(*there, "link", "set", "eth0", "up")
+        sh(*there, "link", "set", "lo", "up")
+        for address in ours:
+            sh(*there, "route", "add", "default", "via", address.split("/")[0])
+
+    def ask(self, *what):
+        self.process.stdin.write(json.dumps(what) + "\n")
+        self.process.stdin.flush()
+        return json.loads(self.process.stdout.readline())
+
+    def end(self):
+        self.process.kill()
+        self.process.wait()
+
+
+def publish():
+    """The container's ports on this machine, as Docker and Podman publish
+    them: the destination is rewritten, and the packets are forwarded."""
+    for family in ("ipv4", "ipv6"):
+        with open(f"/proc/sys/net/{family}/{'ip_forward' if family == 'ipv4' else 'conf/all/forwarding'}", "w") as f:
+            f.write("1")
+    rules = "table inet published {\n"
+    for chain, hook in (("prerouting", "prerouting"), ("output", "output")):
+        rules += f" chain {chain} {{ type nat hook {hook} priority dstnat;\n"
+        for port, inside in ((PORT, PORT), (MAPPED, INSIDE), (UNLISTED, PORT)):
+            rules += f"  ip daddr {HOST4} tcp dport {port} dnat ip to {BOX4}:{inside}\n"
+            rules += f"  ip6 daddr {HOST6} tcp dport {port} dnat ip6 to [{BOX6}]:{inside}\n"
+        rules += " }\n"
+    sh(NFT, "-f", "-", input=rules + "}\n")
+
+
 class Gate:
     def __init__(self, binary, work):
         self.binary = binary
@@ -229,7 +311,7 @@ class Gate:
         os.chmod(self.run, 0o755)
         with open(config, "w") as f:
             f.write(
-                f'ports = [{PORT}]\nsources = ["{V4}", "{V6}"]\nusers = ["{GATED_UID}"]\n'
+                f'ports = [{PORT}, {MAPPED}]\nsources = ["{V4}", "{V6}", "{FAR4}", "{FAR6}"]\nusers = ["{GATED_UID}"]\n'
                 f"poll_seconds = {POLL}\nopen_ttl = {TTL}\ndrain_seconds = {DRAIN}\n"
                 # The real kernel log is read; a real fault must not decide this test.
                 "gpu_reset_cooldown_minutes = 0\nheartbeat_minutes = 0\n"
@@ -445,6 +527,45 @@ def main():
     gate.memory(True)
     check("allowed again", gate.wait_state("allowed "), gate.state())
     check("the gate opens for the clients that are left", isinstance(connect(V4, "127.0.0.1"), socket.socket))
+
+    print("# ports published for a container, reached from another machine")
+    far = Peer("far", [f"{HOST4}/24", f"{HOST6}/64"], [f"{FAR4}/24", f"{STRANGER4}/24", f"{FAR6}/64"])
+    box = Peer("box", ["203.0.113.1/24", "2001:db8:2::1/64"], [f"{BOX4}/24", f"{BOX6}/64"])
+    box.ask("serve", PORT)
+    box.ask("serve", INSIDE)
+    publish()
+    check("open: the gated machine reaches the container over IPv4", far.ask("connect", "far4", FAR4, HOST4, PORT) == "connected")
+    check("open: and over IPv6", far.ask("connect", "far6", FAR6, HOST6, PORT) == "connected")
+    check("open: and at a port mapped to another", far.ask("connect", "mapped", FAR4, HOST4, MAPPED) == "connected")
+    check("a machine that isn't gated connects", far.ask("connect", "stranger", STRANGER4, HOST4, PORT) == "connected")
+    check("and so does the gated one at a port that isn't listed", far.ask("connect", "unlisted", FAR4, HOST4, UNLISTED) == "connected")
+    gate.memory(False)
+    check("blocked", gate.wait_state("blocked "), gate.state())
+    blocked_at = time.monotonic()
+    for what, to in (("the gated machine is refused over IPv4", (FAR4, HOST4, PORT)),
+                     ("and over IPv6", (FAR6, HOST6, PORT)),
+                     ("and at a port mapped to another", (FAR4, HOST4, MAPPED))):
+        said = far.ask("connect", "x", *to)
+        check(f"blocked: {what}", said == "ConnectionRefusedError", said)
+    said = far.ask("connect", "x", STRANGER4, HOST4, PORT)
+    check("blocked: a machine that isn't gated still connects", said == "connected", said)
+    said = far.ask("connect", "x", FAR4, HOST4, UNLISTED)
+    check("blocked: the gated one still does at a port that isn't listed", said == "connected", said)
+    said = far.ask("connect", "x", FAR4, BOX4, PORT)
+    check("blocked: what this machine only routes is left alone", said == "connected", said)
+    said = as_user(GATED_UID, "connect", str(MAPPED), HOST4).stdout.readline().strip()
+    check("blocked: a gated user is refused at a mapped port", said == "ConnectionRefusedError", said)
+    said = as_user(OTHER_UID, "connect", str(MAPPED), HOST4).stdout.readline().strip()
+    check("blocked: another user is not", said == "connected", said)
+    check("draining: the established connections still work", all(far.ask("echoes", name) for name in ("far4", "far6", "mapped")))
+    time.sleep(max(0, blocked_at + DRAIN + POLL + 1.5 - time.monotonic()))
+    check("after the drain they are cut", not any(far.ask("echoes", name) for name in ("far4", "far6", "mapped")))
+    check("and nobody else's are", far.ask("echoes", "stranger") and far.ask("echoes", "unlisted"))
+    far.end()
+    box.end()
+    sh(NFT, "delete", "table", "inet", "published")
+    gate.memory(True)
+    check("allowed after that", gate.wait_state("allowed "), gate.state())
 
     print("# stopping")
     t4 = connect(V4, "127.0.0.1")

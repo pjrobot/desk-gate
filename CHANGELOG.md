@@ -5,6 +5,10 @@ The release candidates' notes are on the
 
 ## 0.2.2 (unreleased)
 
+- **Ports that Docker or Podman publish for a container are gated.** Until now a listed client on
+  another machine still got in to such a port while `status` said it was blocked, because its
+  packets are forwarded to the container and never pass the rules desk-gate had. If a service
+  you gate runs in a container with published ports, upgrade.
 - Security: the D-Bus library is updated for
   [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740), through which another
   program on the same machine could cut desk-gate off from D-Bus or use up its memory.
