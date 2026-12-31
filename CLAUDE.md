@@ -326,7 +326,8 @@ publishes nothing.
 - **`desk-gate.toml` is the only settings file.** What `desk-gate config` or the app changes is
   written into it by the daemon (`src/settings.rs`): the one value, with every comment and the
   rest of the file as they were. The file is read again for each change, so what someone typed
-  there since is kept. On Linux the unit's `ExecStartPre=+` gives the daemon's group the
+  there since is kept. `[labels]` is its one section and stays last: a new setting goes in before
+  its heading (`with_new_line`). On Linux the unit's `ExecStartPre=+` gives the daemon's group the
   directory, and `ReadWritePaths=` opens it.
 - **The settings are changed by whoever may override**: the user at the desk, or root, and
   nobody is asked for a password. A gated user may change nothing. Root and the user at the
@@ -359,7 +360,7 @@ publishes nothing.
   `DESK_GATE_RUN` says.
 - **(Tray app) A client only.** It never touches the firewall, holds no privileges, and sends
   the daemon nothing but `status`, `override`, `auto`, `settings`, `refusals`, `add`,
-  `remove` and `set`. Who may do what is the daemon's decision; a refusal is shown in the daemon's words. Beside the daemon
+  `remove`, `label` and `set`. Who may do what is the daemon's decision; a refusal is shown in the daemon's words. Beside the daemon
   it talks only to the services on the gated ports, for the connection check, with GETs that
   change nothing.
 - **(Tray app) The protocol's types are not copied.** The shell uses the root crate's. The

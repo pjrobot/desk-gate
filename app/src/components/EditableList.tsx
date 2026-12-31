@@ -108,7 +108,14 @@ export function EditableList({
               className="flex min-h-10 items-center gap-3 border-t border-border py-1 text-sm text-fg first:border-t-0"
             >
               {before?.(entry)}
-              <span className="min-w-0 flex-1 break-all">{entry.value}</span>
+              {entry.label === undefined ? (
+                <span className="min-w-0 flex-1 break-all">{entry.value}</span>
+              ) : (
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="break-words">{entry.label}</span>
+                  <span className="break-all text-xs text-muted">{entry.value}</span>
+                </span>
+              )}
               {after?.(entry)}
               <Button
                 className="size-7 min-h-7"

@@ -80,11 +80,14 @@ export type DaemonSettings = {
   file: string;
   /** Whether `users` are gated here, or only kept from overriding the gate. */
   gates_users: boolean;
+  /** What the gated clients are called, by address or name. Absent from a daemon without labels. */
+  labels?: Record<string, string>;
 } & Record<List, string[]> &
   Record<NumberName, NumberValue>;
 
 export type SettingsChange =
   | { change: "add" | "remove"; list: List; value: string }
+  | { change: "label"; list: List; value: string; label: string | null }
   | { change: "set"; setting: NumberName; value: number | null };
 
 export interface SettingsAnswer {

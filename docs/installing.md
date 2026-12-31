@@ -80,7 +80,11 @@ at once. So does the tray app. Whoever is at the desk may change them, and so ma
 They are all in `/etc/desk-gate/desk-gate.toml`. A change is written there, and your comments
 and the rest of the file are left as they were. You can edit the file too: restart desk-gate
 to have it read. For a config manager, `desk-gate config add` and `set` do nothing when it is
-so already, so they can be run every time, and what others added is kept.
+so already, so they can be run every time, and what others added is kept. The same goes for
+`desk-gate config label`.
+
+The `[labels]` section, for what you call your clients, comes last in the file: a setting typed
+after its heading is taken for a label, and is an error.
 
 The daemon runs as the `desk-gate` user and must be able to read the file: mode `0644`, or
 group `desk-gate` and mode `0640`. A setting it doesn't know is an error that names the line,

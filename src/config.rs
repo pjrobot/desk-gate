@@ -3,7 +3,7 @@
 //! Every setting is optional. An unknown key is an error, so a misspelt
 //! setting is noticed, not silently ignored.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::Path;
@@ -23,6 +23,9 @@ pub struct Config {
     pub sources: Vec<IpAddr>,
     /// Local users to gate, by name or numeric uid.
     pub users: Vec<String>,
+    /// What a person calls a client, by its address or user name. It is only
+    /// shown, and gates nobody.
+    pub labels: BTreeMap<String, String>,
     pub idle_minutes: u64,
     pub poll_seconds: u64,
     /// `None` when the file doesn't set it: then it follows from the
@@ -41,6 +44,7 @@ impl Default for Config {
             ports: vec![11434],
             sources: Vec::new(),
             users: Vec::new(),
+            labels: BTreeMap::new(),
             idle_minutes: 10,
             poll_seconds: 15,
             min_mem_available_mib: None,
@@ -133,6 +137,11 @@ impl Config {
         if self.poll_seconds == 0 {
             return fail("poll_seconds", "poll_seconds must be at least 1");
         }
+        for (client, label) in &self.labels {
+            if let Err(why) = label_reads(label) {
+                return Err(("labels", format!("labels: {client:?}: {why}")));
+            }
+        }
         // The allow is renewed once per poll. If it didn't outlive that, the
         // gate would shut between renewals.
         if self.open_ttl <= self.poll_seconds {
@@ -171,6 +180,17 @@ impl Config {
             .collect()
     }
 
+    /// The key of `client`'s label, however the file writes the address.
+    pub fn label_key(&self, client: &str) -> Option<&str> {
+        let address = |text: &str| text.parse::<IpAddr>().ok().map(|ip| ip.to_canonical());
+        self.labels
+            .keys()
+            .find(|key| {
+                *key == client || address(key).is_some_and(|ip| Some(ip) == address(client))
+            })
+            .map(String::as_str)
+    }
+
     /// `automatic_floor_mib` is the memory floor where the file sets none.
     pub fn limits(&self, automatic_floor_mib: u64) -> Limits {
         Limits {
@@ -190,6 +210,21 @@ impl Config {
             .chain(self.users.iter().cloned())
             .collect::<Vec<_>>()
             .join(" ")
+    }
+}
+
+/// Whether `label` can be shown on a line with other things: in a list, in a
+/// terminal.
+pub fn label_reads(label: &str) -> Result<(), String> {
+    const LONGEST: usize = 64;
+    if label.trim().is_empty() {
+        Err("a label can't be empty".to_string())
+    } else if label.chars().count() > LONGEST {
+        Err(format!("a label can be {LONGEST} characters long at most"))
+    } else if label.chars().any(char::is_control) {
+        Err("a label is one line of plain text".to_string())
+    } else {
+        Ok(())
     }
 }
 
@@ -295,6 +330,7 @@ mod tests {
             // Uncommented, every setting it documents is one the daemon
             // knows, at the default the comment claims. The memory floor's
             // default is the machine's; the example shows the highest.
+            let (example, labels) = example.split_once("#[labels]\n").unwrap();
             let uncommented: String = example
                 .lines()
                 .filter_map(|line| line.strip_prefix('#'))
@@ -309,6 +345,9 @@ mod tests {
                     ..Config::default()
                 }
             );
+            // The labels are samples, not defaults, and the last thing there.
+            let labels = format!("[labels]\n{}", labels.replace('#', ""));
+            assert!(!Config::parse(&labels).unwrap().labels.is_empty());
         }
     }
 

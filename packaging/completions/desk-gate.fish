@@ -20,7 +20,7 @@ complete -c desk-gate -n __fish_use_subcommand -a version -d 'Print the version'
 
 complete -c desk-gate -n '__fish_seen_subcommand_from status' -l json -d 'Print the status as JSON'
 complete -c desk-gate -n '__fish_seen_subcommand_from allow block' -a '30min 1hour 2hours 4hours 8hours' -d Duration
-complete -c desk-gate -n '__fish_seen_subcommand_from config; and not __fish_seen_subcommand_from get add remove set' -a 'get add remove set'
+complete -c desk-gate -n '__fish_seen_subcommand_from config; and not __fish_seen_subcommand_from get add remove label unlabel set' -a 'get add remove label unlabel set'
 complete -c desk-gate -n '__fish_seen_subcommand_from config; and __fish_seen_subcommand_from get add remove; and not __fish_seen_subcommand_from sources users ports' -a 'sources users ports'
 complete -c desk-gate -n '__fish_seen_subcommand_from config; and __fish_seen_subcommand_from get set; and not __fish_seen_subcommand_from idle_minutes drain_seconds min_mem_available_mib gpu_reset_cooldown_minutes' -a 'idle_minutes drain_seconds min_mem_available_mib gpu_reset_cooldown_minutes'
 complete -c desk-gate -n '__fish_seen_subcommand_from check' -l json -d 'Print the findings as JSON'

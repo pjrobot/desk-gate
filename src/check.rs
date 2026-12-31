@@ -160,7 +160,7 @@ fn gates_accounts(settings: &Settings) -> bool {
 }
 
 /// The gated clients with a connection open to `port`, as the settings name
-/// them.
+/// and label them.
 fn connected(
     connections: &[Connection],
     passwd: &str,
@@ -176,7 +176,10 @@ fn connected(
         .filter(|account| account.connected)
         .map(|account| account.name)
         .filter(|name| settings.users.contains(name));
-    machines.chain(accounts).collect()
+    machines
+        .chain(accounts)
+        .map(|client| settings.called(&client))
+        .collect()
 }
 
 /// Whom the gate refused at `port`, how often and when, a line for each.
@@ -205,6 +208,7 @@ fn refused(
                     .cloned()
                     .unwrap_or_else(|| format!("uid {uid}")),
             };
+            let client = settings.called(&client);
             let last = moment(refused.last, now, time);
             match refused.times {
                 1 => format!("{client} was refused once, at {last}."),
@@ -525,6 +529,7 @@ mod tests {
             users: own(users),
             gates_users: true,
             ports: own(&["11434"]),
+            labels: None,
             idle_minutes: value,
             drain_seconds: value,
             min_mem_available_mib: value,
@@ -762,6 +767,15 @@ mod tests {
         assert_eq!(
             connected(&connections, passwd, &settings, 11434),
             ["192.0.2.10", "ci-runner"]
+        );
+        let labels = [("192.0.2.10".to_string(), "NAS".to_string())];
+        let settings = Settings {
+            labels: Some(labels.into()),
+            ..settings
+        };
+        assert_eq!(
+            connected(&connections, passwd, &settings, 11434),
+            ["NAS (192.0.2.10)", "ci-runner"]
         );
     }
 

@@ -81,9 +81,13 @@ stays after one.
   desk-gate config add users ci-runner      gate a local user
   desk-gate config add ports 8080           gate one more port
   desk-gate config remove sources 192.0.2.20
+  desk-gate config label 192.0.2.20 \"Build box\"   what to call it
+  desk-gate config unlabel 192.0.2.20
   desk-gate config set idle_minutes 20      or `default`
 
-LIST is sources, users or ports. The numbers that can be set are
+LIST is sources, users or ports. A label is for a client that is gated: it
+is shown beside the address or name, and goes when the client is removed.
+The numbers that can be set are
 idle_minutes, drain_seconds, min_mem_available_mib and
 gpu_reset_cooldown_minutes. The user at the desk may change them, and so
 may root. A gated user may change nothing, and neither root nor the user at
@@ -935,6 +939,16 @@ fn configure(command: &CommandHelp, args: &[String]) -> ExitCode {
                 Request::Remove { list, value }
             }
         }
+        ["label", client, label] => Request::Label {
+            list: list_of(client),
+            value: (*client).to_string(),
+            label: Some((*label).to_string()),
+        },
+        ["unlabel", client] => Request::Label {
+            list: list_of(client),
+            value: (*client).to_string(),
+            label: None,
+        },
         ["set", name, value] => {
             let Some(setting) = number(name) else {
                 return misuse(command, format!("'{name}' can't be set here"));
@@ -951,10 +965,13 @@ fn configure(command: &CommandHelp, args: &[String]) -> ExitCode {
             };
             Request::Set { setting, value }
         }
-        ["get", _, extra, ..] | ["add" | "remove" | "set", _, _, extra, ..] => {
+        ["get" | "unlabel", _, extra, ..]
+        | ["add" | "remove" | "label" | "set", _, _, extra, ..] => {
             return misuse(command, format!("unexpected argument '{extra}'"));
         }
         ["add" | "remove", ..] => return misuse(command, "say which list, and what"),
+        ["label", ..] => return misuse(command, "say which client, and what to call it"),
+        ["unlabel"] => return misuse(command, "say which client"),
         ["set", ..] => return misuse(command, "say which setting, and its value"),
         [other, ..] => return misuse(command, format!("unexpected argument '{other}'")),
     };
@@ -989,6 +1006,14 @@ fn configure(command: &CommandHelp, args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Which list a client is in: an address is a machine, anything else a user.
+fn list_of(client: &str) -> List {
+    match client.parse::<std::net::IpAddr>() {
+        Ok(_) => List::Sources,
+        Err(_) => List::Users,
+    }
+}
+
 /// The value alone, for scripts: a list has one entry to a line.
 fn one_setting(settings: &protocol::Settings, name: &str) -> String {
     let mut text = String::new();
@@ -1020,6 +1045,9 @@ fn all_settings(settings: &protocol::Settings) -> String {
             entries => entries.join(" "),
         };
         let _ = writeln!(text, "{:<27} {entries}", list.name());
+    }
+    for (client, label) in settings.labels.iter().flatten() {
+        let _ = writeln!(text, "{:<27} {client} = {label}", "label");
     }
     for number in Number::ALL {
         let value = settings.number(number);

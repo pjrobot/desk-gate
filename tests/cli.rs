@@ -751,6 +751,31 @@ fn config_changes_the_file_at_once_for_the_user_at_the_desk() {
 }
 
 #[test]
+fn a_label_is_shown_with_its_client() {
+    let desk = Desk::with_a_daemon();
+    let output = desk.gate(&["config", "label", "192.0.2.10", "Build box"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    assert!(text.contains("192.0.2.10 = Build box\n"), "{text}");
+    let text = stdout(&desk.gate(&["check"]));
+    assert!(
+        text.contains("note     Build box (192.0.2.10) was refused 3 times"),
+        "{text}"
+    );
+    // `status` is read by scripts, and stays as it was.
+    let text = stdout(&desk.gate(&["status"]));
+    assert!(
+        text.contains("(192.0.2.10)") && !text.contains("Build box"),
+        "{text}"
+    );
+    let output = desk.gate(&["config", "label", "192.0.2.11", "NAS"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("is not gated"));
+    let output = desk.gate(&["config", "unlabel", "192.0.2.10"]);
+    assert!(!stdout(&output).contains("Build box"));
+}
+
+#[test]
 fn a_config_command_that_is_not_understood_exits_2() {
     let desk = Desk::without_a_daemon();
     for args in [
@@ -761,6 +786,9 @@ fn a_config_command_that_is_not_understood_exits_2() {
         &["config", "set", "idle_minutes", "soon"],
         &["config", "set", "poll_seconds", "3"],
         &["config", "get", "colour"],
+        &["config", "label", "192.0.2.10"],
+        &["config", "label", "192.0.2.10", "Build", "box"],
+        &["config", "unlabel"],
         &["config", "add", "ports", "1", "2"],
         &["config", "--force"],
     ] {

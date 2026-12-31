@@ -13,11 +13,16 @@ import type {
 export interface Listed {
   list: List;
   value: string;
+  /** What the person calls it. */
+  label?: string | undefined;
 }
 
 /** Machines first, then accounts, each in the daemon's order. */
 export function clientsIn(settings: DaemonSettings): Listed[] {
-  return [...listed(settings, "sources"), ...listed(settings, "users")];
+  return [...listed(settings, "sources"), ...listed(settings, "users")].map((entry) => {
+    const label = settings.labels?.[entry.value];
+    return label === undefined ? entry : { ...entry, label };
+  });
 }
 
 export function listed(settings: DaemonSettings, list: List): Listed[] {

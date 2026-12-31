@@ -83,6 +83,19 @@ try {
     await page.getByRole("button", { name: "Remove 2001:db8::10" }).click();
     await page.getByText("2001:db8::10").waitFor({ state: "detached" });
     await save("edited-clients");
+    // A label given and one taken off.
+    await open("scene=in_use");
+    await page.getByRole("button", { name: "Who is gated" }).click();
+    await page.getByRole("button", { name: "Label ci-runner" }).click();
+    await page.getByRole("textbox", { name: "Label" }).fill("Nightly builds");
+    await save("change-a-label", false);
+    await page.getByRole("button", { name: "Apply" }).click();
+    await page.getByText("Nightly builds").waitFor();
+    await save("labelled-clients");
+    await page.getByRole("button", { name: "Change the label of 192.0.2.10" }).click();
+    await page.getByRole("textbox", { name: "Label" }).fill("");
+    await page.keyboard.press("Enter");
+    await page.getByText("Build box").waitFor({ state: "detached" });
     // Who might be added: whoever is connected, and the rest once asked for.
     await open("scene=in_use");
     await page.getByRole("button", { name: "Who is gated" }).click();

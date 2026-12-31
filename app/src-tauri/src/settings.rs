@@ -22,6 +22,12 @@ pub enum Change {
         list: List,
         value: String,
     },
+    /// Without a label, only the address or name again.
+    Label {
+        list: List,
+        value: String,
+        label: Option<String>,
+    },
     /// Without a value, back to the default.
     Set {
         setting: Number,
@@ -34,6 +40,7 @@ impl From<Change> for Request {
         match change {
             Change::Add { list, value } => Request::Add { list, value },
             Change::Remove { list, value } => Request::Remove { list, value },
+            Change::Label { list, value, label } => Request::Label { list, value, label },
             Change::Set { setting, value } => Request::Set { setting, value },
         }
     }
@@ -99,6 +106,7 @@ mod tests {
             users: vec!["ci-runner".to_string()],
             gates_users: true,
             ports: vec!["11434".to_string()],
+            labels: Some([("192.0.2.10".to_string(), "Build box".to_string())].into()),
             idle_minutes: value(10, 10),
             drain_seconds: value(60, 120),
             min_mem_available_mib: value(8192, 8192),
@@ -131,6 +139,14 @@ mod tests {
             Change::Add {
                 list: List::Sources,
                 value: "192.0.2.20".to_string()
+            }
+        );
+        assert_eq!(
+            read(r#"{"change":"label","list":"users","value":"ci-runner","label":null}"#),
+            Change::Label {
+                list: List::Users,
+                value: "ci-runner".to_string(),
+                label: None
             }
         );
         assert_eq!(

@@ -223,12 +223,13 @@ impl Control {
             Request::Auto => self.steer(peer, None, wake),
             Request::Settings => self.settings_response(),
             Request::Refusals => self.refusals_response(wake),
-            Request::Add { .. } | Request::Remove { .. } | Request::Set { .. } => {
-                match Change::of(request) {
-                    Some(change) => self.change(peer, change, wake),
-                    None => Response::error("not a change"),
-                }
-            }
+            Request::Add { .. }
+            | Request::Remove { .. }
+            | Request::Label { .. }
+            | Request::Set { .. } => match Change::of(request) {
+                Some(change) => self.change(peer, change, wake),
+                None => Response::error("not a change"),
+            },
         }
     }
 
@@ -977,7 +978,7 @@ pub(crate) mod tests {
         crate::settings::tests::store(&RunDir::new(), "").view()
     }
 
-    fn changes() -> [Request; 3] {
+    fn changes() -> [Request; 4] {
         use crate::protocol::{List, Number};
         let value = "192.0.2.20".to_string();
         [
@@ -987,7 +988,12 @@ pub(crate) mod tests {
             },
             Request::Remove {
                 list: List::Sources,
+                value: value.clone(),
+            },
+            Request::Label {
+                list: List::Sources,
                 value,
+                label: Some("NAS".to_string()),
             },
             Request::Set {
                 setting: Number::IdleMinutes,

@@ -16,6 +16,10 @@ The release candidates' notes are on the
   listening, for other machines too, which gated clients are connected, whether it answers, and
   for Ollama whether the loaded models are on the GPU, with what to do about a problem. On Linux
   it also says whom the gate refused in the last day, how often and when.
+- **A gated client can have a label**, such as "Kitchen laptop" for an address: with the button beside
+  it in "Who is gated", or `desk-gate config label 192.0.2.20 "Kitchen laptop"`. The app's list and
+  `desk-gate check` show it; `status` is as it was. Labels are in a `[labels]` section of
+  `desk-gate.toml`, which desk-gate 0.2.3 and before refuse to start with: take it out before going back.
 
 ## 0.2.3 (2026-12-31)
 
