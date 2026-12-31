@@ -121,8 +121,8 @@ fn socket_address(address: IpAddr) -> ([u32; 7], i32) {
     };
     bytes[..2].copy_from_slice(&family.to_ne_bytes());
     let mut words = [0u32; 7];
-    for (word, chunk) in words.iter_mut().zip(bytes.chunks_exact(4)) {
-        *word = u32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+    for (word, chunk) in words.iter_mut().zip(bytes.as_chunks::<4>().0) {
+        *word = u32::from_ne_bytes(*chunk);
     }
     (words, length)
 }
@@ -187,7 +187,7 @@ mod tests {
         assert_eq!(learnt(&table), [first, last]);
         table.truncate(table.len() - 1);
         assert_eq!(learnt(&table), [first]);
-        assert_eq!(learnt(&[]), []);
+        assert!(learnt(&[]).is_empty());
     }
 
     #[test]
