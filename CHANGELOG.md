@@ -16,6 +16,7 @@ The release candidates' notes are on the
   example config say so. Turned off while it was blocking, it used to keep the gate shut until
   2 GiB was available, and unreadable memory still blocked.
 - `desk-gate probe` prints the installed memory and the floor that follows from it.
+- The gate in the tray app's window keeps its diagonal brace when it is fully open.
 
 ## 0.2.2 (2026-12-31)
 
