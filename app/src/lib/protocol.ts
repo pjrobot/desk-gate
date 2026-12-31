@@ -100,6 +100,30 @@ export interface PortCandidate {
   services: string[];
 }
 
+/** Another machine that might be worth gating. */
+export interface Machine {
+  address: string;
+  /** Whether it has a connection open to a gated port. */
+  connected: boolean;
+}
+
+/** An account on this machine that might be. */
+export interface Account {
+  name: string;
+  connected: boolean;
+  /** Whether it is a service's and not a person's. */
+  service: boolean;
+}
+
+export interface ClientCandidates {
+  machines: Machine[];
+  /** Empty where accounts can't be gated. */
+  accounts: Account[];
+}
+
+/** By address; an address nobody has a name for is not in it. */
+export type Names = Record<string, string>;
+
 export interface AppInfo {
   version: string;
   socket: string;

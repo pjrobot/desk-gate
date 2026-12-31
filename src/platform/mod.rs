@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 use crate::ruleset::Gate;
@@ -53,6 +54,55 @@ pub fn listening_ports() -> Result<BTreeSet<u16>> {
     Err(BackendError::new(
         "can't tell which ports are in use on this system",
     ))
+}
+
+/// An open TCP connection, seen from this machine. An IPv4 client of a
+/// listener on both families has its IPv4 address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Connection {
+    pub local: SocketAddr,
+    pub remote: SocketAddr,
+    /// Whose this end is, where the system says.
+    pub uid: Option<u32>,
+}
+
+/// The TCP connections open on this machine. Like the two below, it needs no
+/// privileges.
+pub fn open_connections() -> Result<Vec<Connection>> {
+    #[cfg(target_os = "linux")]
+    return linux::listeners::open_connections();
+    #[cfg(windows)]
+    return windows::tcp::open_connections();
+    #[cfg(not(any(target_os = "linux", windows)))]
+    Err(BackendError::new(
+        "can't tell which connections are open on this system",
+    ))
+}
+
+/// The machines this one has lately talked to directly, without its routers.
+pub fn neighbours() -> Result<Vec<Ipv4Addr>> {
+    #[cfg(target_os = "linux")]
+    return linux::neighbours::neighbours();
+    #[cfg(windows)]
+    return windows::neighbours::neighbours();
+    #[cfg(not(any(target_os = "linux", windows)))]
+    Err(BackendError::new(
+        "can't tell the neighbours on this system",
+    ))
+}
+
+/// The name of `address`, if this system can find one. It may ask a name
+/// server, and wait for it.
+pub fn name_of(address: IpAddr) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    return linux::neighbours::name_of(address);
+    #[cfg(windows)]
+    return windows::neighbours::name_of(address);
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        let _ = address;
+        None
+    }
 }
 
 /// The firewall half: keeps the gated clients out, or lets them in.

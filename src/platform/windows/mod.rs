@@ -10,6 +10,7 @@ pub mod agents;
 pub mod console;
 pub mod identity;
 pub mod idle;
+pub mod neighbours;
 pub mod pipe;
 #[cfg(test)]
 pub(crate) mod process;

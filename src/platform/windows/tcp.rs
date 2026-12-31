@@ -1,6 +1,6 @@
 //! The gated clients' open connections, read from the system's TCP table
-//! (`GetExtendedTcpTable`), for [`Enforcer::connections`], and the ports
-//! something is listening on.
+//! (`GetExtendedTcpTable`), for [`Enforcer::connections`], all the open ones,
+//! and the ports something is listening on.
 //!
 //! The table comes back as bytes and is read as bytes here, field by field,
 //! so the only unsafe step is the call that fills the buffer.
@@ -8,16 +8,16 @@
 //! [`Enforcer::connections`]: crate::platform::Enforcer::connections
 
 use std::collections::BTreeSet;
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use windows_sys::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
 use windows_sys::Win32::NetworkManagement::IpHelper::{
-    GetExtendedTcpTable, TCP_TABLE_CLASS, TCP_TABLE_OWNER_PID_CONNECTIONS,
+    GetExtendedTcpTable, MIB_TCP_STATE_ESTAB, TCP_TABLE_CLASS, TCP_TABLE_OWNER_PID_CONNECTIONS,
     TCP_TABLE_OWNER_PID_LISTENER,
 };
 use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
 
-use crate::platform::{BackendError, Result};
+use crate::platform::{self, BackendError, Result};
 use crate::ruleset::Gate;
 
 /// One connection: the port on this machine and the address at the far end.
@@ -27,7 +27,7 @@ enum Connection {
     V6(u16, Ipv6Addr),
 }
 
-fn u32_at(table: &[u8], offset: usize) -> Option<u32> {
+pub(super) fn u32_at(table: &[u8], offset: usize) -> Option<u32> {
     let bytes = table.get(offset..offset + 4)?;
     Some(u32::from_ne_bytes(bytes.try_into().ok()?))
 }
@@ -141,6 +141,56 @@ pub fn count(gate: &Gate) -> Result<usize> {
         .into_iter()
         .filter(|connection| gated(gate, *connection))
         .count())
+}
+
+/// The open connections in a table for one address family, whose rows are
+/// `row` bytes long with the state at `state` and each end's address, of `N`
+/// bytes, and port where `local` and `remote` say.
+fn established<const N: usize>(
+    table: &[u8],
+    row: usize,
+    state: usize,
+    local: (usize, usize),
+    remote: (usize, usize),
+) -> Vec<platform::Connection>
+where
+    IpAddr: From<[u8; N]>,
+{
+    let count = u32_at(table, 0).unwrap_or(0) as usize;
+    (0..count)
+        .filter_map(|index| {
+            let start = 4 + index * row;
+            let end = |(address, port): (usize, usize)| {
+                let bytes = table.get(start + address..start + address + N)?;
+                let ip = IpAddr::from(<[u8; N]>::try_from(bytes).ok()?).to_canonical();
+                Some(SocketAddr::new(ip, port_at(table, start + port)?))
+            };
+            (u32_at(table, start + state)? == MIB_TCP_STATE_ESTAB as u32).then_some(())?;
+            Some(platform::Connection {
+                local: end(local)?,
+                remote: end(remote)?,
+                uid: None,
+            })
+        })
+        .collect()
+}
+
+fn established_v4(table: &[u8]) -> Vec<platform::Connection> {
+    established::<4>(table, 24, 0, (4, 8), (12, 16))
+}
+
+fn established_v6(table: &[u8]) -> Vec<platform::Connection> {
+    established::<16>(table, 56, 48, (0, 20), (24, 44))
+}
+
+/// The TCP connections open on this machine.
+pub fn open_connections() -> Result<Vec<platform::Connection>> {
+    let mut open = established_v4(&table(AF_INET, TCP_TABLE_OWNER_PID_CONNECTIONS)?);
+    open.extend(established_v6(&table(
+        AF_INET6,
+        TCP_TABLE_OWNER_PID_CONNECTIONS,
+    )?));
+    Ok(open)
 }
 
 /// The TCP ports something is listening on. A listener's row is laid out as a
@@ -267,6 +317,45 @@ mod tests {
         // Both ends are on this machine, and each row is one end; only the
         // listener's end has the gated port as its local port.
         assert_eq!(count(&gate), Ok(1));
+    }
+
+    #[test]
+    fn open_connections_have_both_ends() {
+        let read = |open: Vec<platform::Connection>| {
+            open.iter()
+                .map(|c| format!("{} {}", c.local, c.remote))
+                .collect::<Vec<_>>()
+        };
+        let mut closing = row_v4(11434, [192, 0, 2, 21]);
+        closing[..4].copy_from_slice(&11u32.to_ne_bytes());
+        let table = table_of(&[row_v4(11434, [192, 0, 2, 20]), closing]);
+        assert_eq!(
+            read(established_v4(&table)),
+            ["192.0.2.1:11434 192.0.2.20:50000"]
+        );
+        let table = table_of(&[
+            row_v6(11434, "2001:db8::20".parse().unwrap()),
+            row_v6(11434, "::ffff:192.0.2.20".parse().unwrap()),
+        ]);
+        assert_eq!(
+            read(established_v6(&table)),
+            [
+                "[2001:db8::1]:11434 [2001:db8::20]:50000",
+                "[2001:db8::1]:11434 192.0.2.20:50000",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_real_connection_is_found() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let expected = platform::Connection {
+            local: client.local_addr().unwrap(),
+            remote: client.peer_addr().unwrap(),
+            uid: None,
+        };
+        assert!(open_connections().unwrap().contains(&expected));
     }
 
     #[test]

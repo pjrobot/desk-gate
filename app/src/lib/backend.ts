@@ -12,6 +12,8 @@ import type {
   Action,
   AppInfo,
   AppState,
+  ClientCandidates,
+  Names,
   Outcome,
   PortCandidate,
   SettingsAnswer,
@@ -32,6 +34,10 @@ export interface Backend {
   changeSettings(change: SettingsChange): Promise<SettingsAnswer>;
   /** The ports known services seem to be listening on, gated or not. */
   portCandidates(): Promise<PortCandidate[]>;
+  /** The machines and accounts worth offering, gated or not, given the gated ports. */
+  clientCandidates(ports: number[]): Promise<ClientCandidates>;
+  /** The names of addresses, which can take a few seconds. */
+  namesOf(addresses: string[]): Promise<Names>;
   /** Called with every change the shell sees. */
   onChange(handler: (state: AppState) => void): Promise<Unlisten>;
   /** Called when an override asked for from the tray's menu was not carried out. */
@@ -50,6 +56,8 @@ const shell: Backend = {
   settings: () => invoke<SettingsAnswer>("settings"),
   changeSettings: (change) => invoke<SettingsAnswer>("change_settings", { change }),
   portCandidates: () => invoke<PortCandidate[]>("port_candidates"),
+  clientCandidates: (ports) => invoke<ClientCandidates>("client_candidates", { ports }),
+  namesOf: (addresses) => invoke<Names>("names_of", { addresses }),
   onChange: (handler) => listen<AppState>("gate-changed", (event) => handler(event.payload)),
   onActionFailed: (handler) => listen<string>("action-failed", (event) => handler(event.payload)),
   startsAtLogin: () => invoke<boolean>("starts_at_login"),

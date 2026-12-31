@@ -1,7 +1,7 @@
 import { cx } from "@/lib/cx.ts";
 import type { Gated as GatedClients } from "@/lib/describe.ts";
-import type { DaemonSettings } from "@/lib/protocol.ts";
-import { clientsIn, typedClient } from "@/lib/settings.ts";
+import type { ClientCandidates, DaemonSettings, Names } from "@/lib/protocol.ts";
+import { clientsIn, suggestedClients, typedClient } from "@/lib/settings.ts";
 import { EditableList, type OnChange } from "./EditableList.tsx";
 
 /** What a gated name is, drawn and said: a machine's address or an account on this one. */
@@ -47,6 +47,8 @@ export function Gated({
   gated,
   allowed,
   settings,
+  candidates,
+  names,
   busy,
   onChange,
 }: {
@@ -54,6 +56,9 @@ export function Gated({
   allowed: boolean;
   /** Null until the daemon has said, or when it will not: then the list can only be read. */
   settings: DaemonSettings | null;
+  /** Who might be worth adding. */
+  candidates: ClientCandidates;
+  names: Names;
   busy: boolean;
   onChange: OnChange;
 }) {
@@ -70,6 +75,7 @@ export function Gated({
         entries={clientsIn(settings)}
         busy={busy}
         read={typedClient}
+        suggestions={suggestedClients(settings, candidates, names)}
         before={(entry) => <Kind kind={entry.list === "users" ? "user" : "address"} />}
         after={(entry) =>
           entry.list === "users" && !settings.gates_users ? (

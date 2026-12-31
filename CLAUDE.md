@@ -104,7 +104,7 @@ Use it to check a desktop or distribution before claiming it in the README or in
   generic over the backends and tested against fakes. `src/control.rs` is who may ask the
   daemon for what. `src/settings.rs` reads `desk-gate.toml` and writes changes into it.
   `src/ruleset.rs` renders the nftables text. `src/services.rs` is the known services and their
-  usual ports, which the tray app offers. `src/state.rs`, `src/protocol.rs` and `src/config.rs` are the formats.
+  usual ports, and `src/clients.rs` who might be worth gating; the tray app offers both. `src/state.rs`, `src/protocol.rs` and `src/config.rs` are the formats.
 - **What touches the machine is behind the traits in `src/platform/mod.rs`**: `Enforcer`,
   `SessionProbe`, `IdleSource`, `MemoryProbe`, `GpuFaultProbe`. `src/platform/linux/` holds
   Linux's implementations and `src/platform/windows/` Windows's. Another operating system is
@@ -234,7 +234,7 @@ with or without administrator rights). `src/cli/windows.rs` puts them together: 
   only lay that out.
 - **`app/fixtures/` is shared by both sides' tests.** `reasons.json` lists every reason the
   daemon can give and the tray picture for it. `app-state.json` is what the shell sends the
-  window, written by the shell's tests (`DESK_GATE_WRITE_FIXTURES=1 cargo test` rewrites it).
+  window, and `settings.json` and `candidates.json` the rest, written by the shell's tests (`DESK_GATE_WRITE_FIXTURES=1 cargo test` rewrites it).
 - **The state icons are the SVGs in `app/src/icons/`**, one for each `TrayState`. The window
   uses them as masks over the theme's colours (`state-icon-*` in `app.css`). The tray shows
   the PNGs in `app/src-tauri/icons/tray/`, drawn from the same shapes at each size; nothing

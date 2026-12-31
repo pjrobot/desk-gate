@@ -15,7 +15,9 @@ import type {
   SettingsChange,
 } from "./protocol.ts";
 import {
+  CLIENT_CANDIDATES,
   GATES,
+  NAMES,
   NOW,
   PORT_CANDIDATES,
   SCENE_NAMES,
@@ -90,6 +92,9 @@ export const mock: Backend = {
   settings: async () => ({ error: null, settings }),
   changeSettings,
   portCandidates: async () => PORT_CANDIDATES,
+  clientCandidates: async () =>
+    settings.gates_users ? CLIENT_CANDIDATES : { ...CLIENT_CANDIDATES, accounts: [] },
+  namesOf: async () => NAMES,
   appState: async () => state,
   act,
   appInfo: async () => ({ version: "0.0.0-mock", socket: "/run/desk-gate/desk-gate.sock" }),

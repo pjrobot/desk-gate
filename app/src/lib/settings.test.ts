@@ -1,11 +1,12 @@
 import { expect, test } from "vitest";
 import fixture from "../../fixtures/settings.json" with { type: "json" };
-import type { SettingsAnswer } from "./protocol.ts";
-import { PORT_CANDIDATES, SETTINGS } from "./scenes.ts";
+import type { DaemonSettings, SettingsAnswer } from "./protocol.ts";
+import { CLIENT_CANDIDATES, NAMES, PORT_CANDIDATES, SETTINGS } from "./scenes.ts";
 import {
   clientsIn,
   NUMBER_NAMES,
   numberSays,
+  suggestedClients,
   suggestedPorts,
   typedClient,
   typedNumber,
@@ -64,11 +65,42 @@ test("a number is said with its unit", () => {
 
 test("a port in use is offered with its usual services, unless it is gated already", () => {
   expect(suggestedPorts(SETTINGS, PORT_CANDIDATES)).toEqual([
-    { list: "ports", value: "8080", says: "Usual for llama-swap, LocalAI or llama.cpp" },
-    { list: "ports", value: "8188", says: "Usual for ComfyUI" },
+    {
+      title: "In use on this machine",
+      entries: [
+        { list: "ports", value: "8080", says: "Usual for llama-swap, LocalAI or llama.cpp" },
+        { list: "ports", value: "8188", says: "Usual for ComfyUI" },
+      ],
+    },
   ]);
-  expect(
-    suggestedPorts({ ...SETTINGS, ports: ["8080", "8188", "11434"] }, PORT_CANDIDATES),
-  ).toEqual([]);
+  const ports = ["8080", "8188", "11434"];
+  expect(suggestedPorts({ ...SETTINGS, ports }, PORT_CANDIDATES)).toEqual([]);
   expect(suggestedPorts(SETTINGS, [])).toEqual([]);
+});
+
+/** Each group's title and what it offers. */
+const offered = (settings: DaemonSettings) =>
+  suggestedClients(settings, CLIENT_CANDIDATES, NAMES).map(({ title, entries }) => [
+    title,
+    ...entries.map(({ value, says }) => (says ? `${value} ${says}` : value)),
+  ]);
+
+test("clients are offered by kind, whoever is connected first, with their names", () => {
+  expect(offered(SETTINGS)).toEqual([
+    ["Using a gated port now", "192.0.2.30", "transcriber"],
+    ["Machines on the network", "192.0.2.20 build-box.example", "192.0.2.40"],
+    ["Users of this machine", "guest"],
+    ["Service accounts", "backup"],
+  ]);
+});
+
+test("a gated client is not offered, nor an account where none can be gated", () => {
+  const sources = ["192.0.2.30", "192.0.2.20"];
+  expect(offered({ ...SETTINGS, sources, users: ["guest", "backup"] })).toEqual([
+    ["Using a gated port now", "transcriber"],
+    ["Machines on the network", "192.0.2.40"],
+  ]);
+  expect(offered({ ...SETTINGS, sources, gates_users: false })).toEqual([
+    ["Machines on the network", "192.0.2.40"],
+  ]);
 });

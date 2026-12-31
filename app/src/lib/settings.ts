@@ -1,6 +1,13 @@
 /** The daemon's settings in words, and what someone types about them read. Pure. */
 import { isAddress } from "./describe.ts";
-import type { DaemonSettings, List, NumberName, PortCandidate } from "./protocol.ts";
+import type {
+  ClientCandidates,
+  DaemonSettings,
+  List,
+  Names,
+  NumberName,
+  PortCandidate,
+} from "./protocol.ts";
 
 /** One line of a list the person can change. */
 export interface Listed {
@@ -19,15 +26,24 @@ export function listed(settings: DaemonSettings, list: List): Listed[] {
 
 /** An entry the person may want, and why it is offered. */
 export interface Suggestion extends Listed {
-  says: string;
+  says?: string | undefined;
+}
+
+/** Suggestions of one kind. */
+export interface Suggestions {
+  title: string;
+  /** Shown only once asked for: there may be many, and few of them wanted. */
+  folded?: boolean;
+  note?: string;
+  entries: Suggestion[];
 }
 
 /** The ports worth offering: those not gated yet. */
 export function suggestedPorts(
   settings: DaemonSettings,
   candidates: PortCandidate[],
-): Suggestion[] {
-  return candidates
+): Suggestions[] {
+  const entries = candidates
     .map(({ port, services }) => ({
       list: "ports" as const,
       value: String(port),
@@ -35,6 +51,46 @@ export function suggestedPorts(
       says: `Usual for ${eitherOf(services)}`,
     }))
     .filter(({ value }) => !settings.ports.includes(value));
+  return filled([{ title: "In use on this machine", entries }]);
+}
+
+/** The clients worth offering: those not gated yet, whoever is connected now first. */
+export function suggestedClients(
+  settings: DaemonSettings,
+  { machines, accounts }: ClientCandidates,
+  names: Names,
+): Suggestions[] {
+  const found = [
+    ...machines.map(({ address, connected }) => ({
+      connected,
+      service: false,
+      entry: { list: "sources" as const, value: address, says: names[address] },
+    })),
+    ...(settings.gates_users ? accounts : []).map(({ name, connected, service }) => ({
+      connected,
+      service,
+      entry: { list: "users" as const, value: name },
+    })),
+  ].filter(({ entry: { list, value } }) => !settings[list].includes(value));
+  const pick = (want: (one: (typeof found)[number]) => boolean): Suggestion[] =>
+    found.filter(want).map(({ entry }) => entry);
+  const rest = (list: List, service: boolean) =>
+    pick((one) => !one.connected && one.entry.list === list && one.service === service);
+  return filled([
+    { title: "Using a gated port now", entries: pick((one) => one.connected) },
+    {
+      title: "Machines on the network",
+      folded: true,
+      note: "Your router can give an address to another machine later, unless you reserve it there.",
+      entries: rest("sources", false),
+    },
+    { title: "Users of this machine", folded: true, entries: rest("users", false) },
+    { title: "Service accounts", folded: true, entries: rest("users", true) },
+  ]);
+}
+
+function filled(groups: Suggestions[]): Suggestions[] {
+  return groups.filter(({ entries }) => entries.length > 0);
 }
 
 function eitherOf(names: string[]): string {

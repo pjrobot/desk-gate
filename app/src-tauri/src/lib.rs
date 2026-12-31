@@ -22,8 +22,12 @@ pub mod transport;
 pub mod tray;
 pub mod window;
 
+use std::collections::BTreeMap;
+use std::net::IpAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
+use desk_gate::clients::{self, Account, Machine};
 use desk_gate::clock::{self, SystemZone};
 use desk_gate::decide::Mode;
 use desk_gate::platform;
@@ -161,6 +165,41 @@ fn port_candidates() -> Vec<Candidate> {
     services::candidates(&platform::listening_ports().unwrap_or_default())
 }
 
+/// Who the window may offer to gate.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ClientCandidates {
+    pub machines: Vec<Machine>,
+    /// Empty where accounts can't be gated.
+    pub accounts: Vec<Account>,
+}
+
+/// The machines and accounts to offer, `ports` being the gated ones. A hint
+/// like the ports, looked for the same way.
+#[tauri::command(async)]
+fn client_candidates(ports: Vec<u16>) -> ClientCandidates {
+    let connections = platform::open_connections().unwrap_or_default();
+    let neighbours = platform::neighbours().unwrap_or_default();
+    ClientCandidates {
+        machines: clients::machines(&connections, &neighbours, &ports),
+        #[cfg(target_os = "linux")]
+        accounts: clients::accounts(
+            &std::fs::read_to_string("/etc/passwd").unwrap_or_default(),
+            &connections,
+            &ports,
+            platform::linux::own_uid(),
+        ),
+        #[cfg(not(target_os = "linux"))]
+        accounts: Vec::new(),
+    }
+}
+
+/// The names this system can find for `addresses`. Apart from the candidates
+/// because a name server can take seconds.
+#[tauri::command(async)]
+fn names_of(addresses: Vec<IpAddr>) -> BTreeMap<IpAddr, String> {
+    clients::names(addresses, Duration::from_secs(2), platform::name_of)
+}
+
 #[tauri::command]
 fn app_info() -> AppInfo {
     AppInfo {
@@ -209,6 +248,8 @@ pub fn run() {
             settings,
             change_settings,
             port_candidates,
+            client_candidates,
+            names_of,
             app_info,
             starts_at_login,
             set_starts_at_login
@@ -236,4 +277,52 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("the app could not start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The window's tests read this file, so a field renamed here fails there.
+    #[test]
+    fn the_window_is_sent_the_candidates_the_fixture_says() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../fixtures/candidates.json");
+        let machine = |address: &str, connected| Machine {
+            address: address.parse().unwrap(),
+            connected,
+        };
+        let account = |name: &str, connected, service| Account {
+            name: name.to_string(),
+            connected,
+            service,
+        };
+        let sent = serde_json::json!({
+            "ports": services::candidates(&[8080, 8188, 11434].into()),
+            "clients": ClientCandidates {
+                machines: vec![
+                    machine("192.0.2.30", true),
+                    machine("192.0.2.20", false),
+                    machine("192.0.2.40", false),
+                ],
+                accounts: vec![
+                    account("backup", false, true),
+                    account("guest", false, false),
+                    account("transcriber", true, true),
+                ],
+            },
+            "names": BTreeMap::from([(
+                IpAddr::from([192, 0, 2, 20]),
+                "build-box.example",
+            )]),
+        });
+        if std::env::var_os("DESK_GATE_WRITE_FIXTURES").is_some() {
+            let text = serde_json::to_string_pretty(&sent).unwrap() + "\n";
+            std::fs::write(path, text).unwrap();
+        }
+        let held = std::fs::read_to_string(path).unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&held).unwrap(),
+            sent
+        );
+    }
 }
