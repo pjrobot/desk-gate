@@ -59,7 +59,7 @@ class Run:
             self.check("the machine's own firewall is still on", self.guest.firewall_on())
 
     def all(self, only=()):
-        scenarios = (self.installs, self.locks, self.idles, self.overrides, self.settings, self.app,
+        scenarios = (self.installs, self.locks, self.idles, self.overrides, self.settings, self.containers, self.app,
                      self.fails_closed,
                      self.reboots, self.uninstalls, self.upgrades)
         for scenario in scenarios:
@@ -170,6 +170,29 @@ class Run:
         self.check("removed: it gets in again", wait_until(self.vm.ungated_in, AT_ONCE))
         self.check("the daemon was not restarted", self.guest.daemon_pid() == before)
         self.check("all put back, the config file reads as it did", self.guest.config() == CONFIG, self.guest.config())
+
+    def containers(self):
+        """The service in a container, with its port published"""
+        if not self.guest.engine:
+            print("     (no container engine in this guest)", flush=True)
+            return
+        self.guest.serve_from_container()
+        try:
+            self.check("a client that isn't listed gets in", wait_until(self.vm.ungated_in, 30))
+            self.in_use()
+            self.becomes("in use: the gated client is refused", False, AT_ONCE)
+            self.vm.run("desk-gate allow")
+            self.becomes("allowed: it is let in", True, AT_ONCE)
+            held, other = Held(self.vm.gated_port), Held(self.vm.ungated_port)
+            self.check("a connection is open", held.echoes() and other.echoes())
+            self.vm.run("desk-gate auto")
+            self.becomes("in use again: a new connection is refused", False, AT_ONCE)
+            self.check("the open one drains", held.echoes())
+            time.sleep(DRAIN + POLL + 2)
+            self.check("after the drain time it is cut", not held.echoes())
+            self.check("the unlisted client's is not", other.echoes())
+        finally:
+            self.guest.serve_from_the_machine()
 
     def picture(self, name):
         """Keeps a picture of the screen, for a person to look at."""

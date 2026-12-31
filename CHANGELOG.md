@@ -3,7 +3,7 @@
 The release candidates' notes are on the
 [releases page](https://github.com/pjrobot/desk-gate/releases).
 
-## 0.2.2 (unreleased)
+## 0.2.2 (2026-12-31)
 
 - **Ports that Docker or Podman publish for a container are gated.** Until now a listed client on
   another machine still got in to such a port while `status` said it was blocked, because its

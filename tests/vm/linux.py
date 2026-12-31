@@ -70,6 +70,8 @@ class Guest:
     firewall_check = None  # shell that succeeds while the distribution's firewall is on
     user = USER
     gates_accounts = True
+    engine = None  # what runs containers: docker or podman
+    engine_install = None  # shell that installs it
     has_app = False  # the tray app is a package of its own
     shuts_when_frozen = True  # the allow is the kernel's, and runs out by itself
 
@@ -349,6 +351,17 @@ power_state: {mode: poweroff, timeout: 60}
 
     def gated_user_command(self, command):
         return self.vm.try_run(f"cd / && sudo -u {GATED_USER} {command}")
+
+    def serve_from_container(self):
+        """Puts the gated service in a container, which listens on another
+        port than the one it is published at."""
+        self.vm.run(self.engine_install, 300)
+        self.vm.run("sudo systemctl stop vm-echo")
+        self.vm.run(f"sudo {self.engine} run -d --name echo -p {machine.PORT}:5000 docker.io/library/busybox"
+                    " nc -lk -p 5000 -e cat", 180)
+
+    def serve_from_the_machine(self):
+        self.vm.run(f"sudo {self.engine} rm -f echo; sudo systemctl start vm-echo", 60)
 
     def firewall_on(self):
         return self.vm.try_run(self.firewall_check).returncode == 0

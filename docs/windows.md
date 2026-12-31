@@ -42,7 +42,7 @@ it can read on the machine.
 
 ## What has been run
 
-**On Windows 11 Pro 26H2, in a virtual machine**, with version 0.2.1, Smart App Control
+**On Windows 11 Pro 26H2, in a virtual machine**, with version 0.2.2, Smart App Control
 off, and the machine it runs on as the gated client (`mise run test-vm windows`):
 
 - The installer, silently, on a Windows with nothing else installed.
@@ -55,7 +55,7 @@ off, and the machine it runs on as the gated client (`mise run test-vm windows`)
 - The tray app, opened from Windows' own search: Allow and Automatic in its window, and a client
   added and taken out there, each followed at once.
 - An uninstall that left no program, service or filter.
-- An upgrade from 0.2.0: one copy installed, the service and agent restarted, the config
+- An upgrade from 0.2.1: one copy installed, the service and agent restarted, the config
   untouched.
 
 **In CI**, on a hosted machine (GitHub's `windows-latest`: an administrator account with no UAC

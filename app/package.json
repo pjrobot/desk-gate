@@ -1,6 +1,6 @@
 {
   "name": "desk-gate-tray",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "description": "The desk-gate tray app: shows the gate's state and lets the person at the desk override it",
   "license": "MIT",
