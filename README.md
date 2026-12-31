@@ -116,7 +116,7 @@ journalctl -u desk-gate   # every change, and why
   available memory falls below a floor, until there is 2 GiB more than that again. The floor is a
   quarter of the installed memory, from 2 to 8 GiB (4 GiB on a machine with 16 GB), unless you
   set your own in the app's settings or with
-  `desk-gate config set min_mem_available_mib 6144`. The other, if you switch it on, is a
+  `desk-gate config set min_mem_available_mib 6144` (0 turns it off). The other, if you switch it on, is a
   pause after an AMD GPU has reset.
 
 ## What it has run on

@@ -284,7 +284,8 @@ publishes nothing.
 
 ## Invariants
 
-- **Fail closed.** Anything desk-gate can't read (memory, the session) blocks. Allows
+- **Fail closed.** Anything desk-gate can't read (the session, and memory unless its floor
+  is off, at 0) blocks. Allows
   expire unless renewed (`open_ttl`); loading the table recreates it blocked; stopping and
   the unit's `ExecStopPost` both close the gate. This is the contract of
   `Enforcer::hold_open`: the gate is open only while it keeps being called.

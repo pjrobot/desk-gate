@@ -12,6 +12,9 @@ The release candidates' notes are on the
   `desk-gate config set min_mem_available_mib 8192`.
 - `desk-gate config set min_mem_available_mib default` takes the number out of the file,
   so that the floor is the machine's again.
+- **`min_mem_available_mib = 0` turns the memory check off completely**, and the app and the
+  example config say so. Turned off while it was blocking, it used to keep the gate shut until
+  2 GiB was available, and unreadable memory still blocked.
 - `desk-gate probe` prints the installed memory and the floor that follows from it.
 
 ## 0.2.2 (2026-12-31)
