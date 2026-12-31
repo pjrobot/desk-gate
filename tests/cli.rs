@@ -66,6 +66,10 @@ impl MemoryProbe for Fake {
     fn available_mib(&mut self) -> Result<u64> {
         Ok(32_768)
     }
+
+    fn installed_mib(&mut self) -> Result<u64> {
+        Ok(65_536)
+    }
 }
 
 impl GpuFaultProbe for Gpu {
@@ -177,6 +181,7 @@ impl Desk {
                     toml,
                     Box::new(|users| (vec![947; users.len()], Vec::new())),
                     true,
+                    3072,
                 )
                 .unwrap(),
             );
@@ -701,6 +706,7 @@ fn config_shows_the_settings() {
         "ports                       11434",
         "idle_minutes                10 (default)",
         "drain_seconds               120 (default)",
+        "min_mem_available_mib       3072 (default)",
     ] {
         assert!(all.contains(line), "{line:?} is not in:\n{all}");
     }

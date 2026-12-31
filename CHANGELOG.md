@@ -3,6 +3,21 @@
 The release candidates' notes are on the
 [releases page](https://github.com/pjrobot/desk-gate/releases).
 
+## 0.2.3 (unreleased)
+
+- **The memory floor follows the machine's memory unless you set one.** It is a quarter of the
+  installed memory, from 2 to 8 GiB: 4 GiB on a machine with 16 GB, and still 8 GiB with 32 GB
+  or more. It was 8 GiB everywhere, half of a 16 GB machine. A `min_mem_available_mib` in
+  `desk-gate.toml` is kept as it is. If you leave it unset and want the old floor, run
+  `desk-gate config set min_mem_available_mib 8192`.
+- `desk-gate config set min_mem_available_mib default` takes the number out of the file,
+  so that the floor is the machine's again.
+- **`min_mem_available_mib = 0` turns the memory check off completely**, and the app and the
+  example config say so. Turned off while it was blocking, it used to keep the gate shut until
+  2 GiB was available, and unreadable memory still blocked.
+- `desk-gate probe` prints the installed memory and the floor that follows from it.
+- The gate in the tray app's window keeps its diagonal brace when it is fully open.
+
 ## 0.2.2 (2026-12-31)
 
 - **Ports that Docker or Podman publish for a container are gated.** Until now a listed client on

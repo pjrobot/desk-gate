@@ -33,6 +33,7 @@ use crate::daemon::{Backends, Daemon, Settings};
 use crate::decide::{Mode, Verdict};
 use crate::duration;
 use crate::gpu;
+use crate::memory;
 #[cfg(not(windows))]
 use crate::platform::IdleSource;
 #[cfg(not(windows))]
@@ -907,6 +908,15 @@ fn one_setting(settings: &protocol::Settings, name: &str) -> String {
     text
 }
 
+/// `probe`'s line on the installed memory, and the floor that follows.
+fn print_installed(installed: crate::platform::Result<u64>) {
+    let floor = memory::automatic_floor_mib(installed.as_ref().ok().copied());
+    match installed {
+        Ok(mib) => println!("installed memory: {mib} MiB (automatic floor: {floor} MiB)"),
+        Err(e) => println!("installed memory: unreadable ({e}; automatic floor: {floor} MiB)"),
+    }
+}
+
 fn all_settings(settings: &protocol::Settings) -> String {
     let mut text = String::new();
     for list in List::ALL {
@@ -944,6 +954,7 @@ fn store() -> Result<Store, config::ConfigError> {
             (config::resolve_uids(users, &passwd), missing)
         }),
         true,
+        memory::automatic_floor_mib(ProcMeminfo::new().installed_mib().ok()),
     )
 }
 
@@ -1060,6 +1071,7 @@ fn daemon() -> ExitCode {
     };
     let Effective {
         config,
+        limits,
         gate,
         gated,
         missing,
@@ -1097,7 +1109,6 @@ fn daemon() -> ExitCode {
         Ok(enforcer) => enforcer,
         Err(e) => return fail(e),
     };
-    let limits = config.limits();
     let mut daemon = Daemon::new(
         Backends {
             enforcer,
@@ -1356,6 +1367,7 @@ fn probe(command: &CommandHelp, idle_seconds: Option<&String>) -> ExitCode {
         Ok(mib) => println!("memory: {mib} MiB available"),
         Err(e) => println!("memory: unreadable ({e})"),
     }
+    print_installed(ProcMeminfo::new().installed_mib());
     match Logind::new().sessions() {
         Ok(sessions) => {
             for s in &sessions {

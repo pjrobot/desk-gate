@@ -116,6 +116,9 @@ pub trait IdleSource {
 pub trait MemoryProbe {
     /// Available memory in MiB. An error blocks.
     fn available_mib(&mut self) -> Result<u64>;
+
+    /// Installed memory in MiB, as far as the system can use it.
+    fn installed_mib(&mut self) -> Result<u64>;
 }
 
 pub trait GpuFaultProbe {

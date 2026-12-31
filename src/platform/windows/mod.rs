@@ -152,14 +152,14 @@ impl Drop for SecurityDescriptor {
     }
 }
 
-/// Available physical memory from `GlobalMemoryStatusEx`: what can be handed
-/// out without paging anything to disk, which is what `MemAvailable` means
-/// on Linux.
+/// Physical memory from `GlobalMemoryStatusEx`. What it calls available can
+/// be handed out without paging anything to disk, which is what
+/// `MemAvailable` means on Linux.
 pub struct GlobalMemory;
 
-impl MemoryProbe for GlobalMemory {
+impl GlobalMemory {
     #[allow(unsafe_code)]
-    fn available_mib(&mut self) -> Result<u64> {
+    fn status() -> Result<MEMORYSTATUSEX> {
         let mut status = MEMORYSTATUSEX {
             dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
             ..MEMORYSTATUSEX::default()
@@ -172,7 +172,17 @@ impl MemoryProbe for GlobalMemory {
                 std::io::Error::last_os_error()
             )));
         }
-        Ok(status.ullAvailPhys / (1024 * 1024))
+        Ok(status)
+    }
+}
+
+impl MemoryProbe for GlobalMemory {
+    fn available_mib(&mut self) -> Result<u64> {
+        Ok(Self::status()?.ullAvailPhys / (1024 * 1024))
+    }
+
+    fn installed_mib(&mut self) -> Result<u64> {
+        Ok(Self::status()?.ullTotalPhys / (1024 * 1024))
     }
 }
 
@@ -202,5 +212,7 @@ mod tests {
         assert!(mib > 0, "{mib}");
         // More than a petabyte would be a misread field.
         assert!(mib < 1 << 30, "{mib}");
+        let installed = GlobalMemory.installed_mib().unwrap();
+        assert!((mib..1 << 30).contains(&installed), "{installed}");
     }
 }

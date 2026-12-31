@@ -164,20 +164,22 @@ pub fn decide(inputs: &Inputs<'_>, time: &dyn LocalTime) -> Decision {
 
     // An emergency floor, whatever the session or an override says. Once it
     // has blocked, it holds until memory is above the floor plus the margin,
-    // so the gate doesn't flap.
-    let Some(memory) = inputs.memory_mib else {
-        return Decision::new(Block, Reason::MemoryUnreadable);
-    };
-    let resume_at = limits
-        .min_mem_mib
-        .saturating_add(limits.mem_resume_margin_mib);
-    if (inputs.memory_blocked && memory <= resume_at) || memory < limits.min_mem_mib {
-        return Decision::new(
-            Block,
-            Reason::MemoryLow {
-                floor_mib: limits.min_mem_mib,
-            },
-        );
+    // so the gate doesn't flap. At 0 it is off, and memory isn't looked at.
+    if limits.min_mem_mib != 0 {
+        let Some(memory) = inputs.memory_mib else {
+            return Decision::new(Block, Reason::MemoryUnreadable);
+        };
+        let resume_at = limits
+            .min_mem_mib
+            .saturating_add(limits.mem_resume_margin_mib);
+        if (inputs.memory_blocked && memory <= resume_at) || memory < limits.min_mem_mib {
+            return Decision::new(
+                Block,
+                Reason::MemoryLow {
+                    floor_mib: limits.min_mem_mib,
+                },
+            );
+        }
     }
 
     if gpu::cooling(inputs.gpu_fault, inputs.now, limits.gpu_cooldown_seconds) {
@@ -412,6 +414,20 @@ mod tests {
         let mut inputs = inputs(&desk);
         inputs.memory_mib = None;
         assert_eq!(said(&inputs), "block unable to read available memory");
+    }
+
+    #[test]
+    fn a_floor_of_0_is_off_even_after_a_memory_block_or_with_memory_unreadable() {
+        let desk = Desk::Empty;
+        let mut inputs = inputs(&desk);
+        inputs.limits.min_mem_mib = 0;
+        for memory_mib in [Some(0), Some(2048), None] {
+            inputs.memory_mib = memory_mib;
+            for memory_blocked in [false, true] {
+                inputs.memory_blocked = memory_blocked;
+                assert_eq!(said(&inputs), "allow no graphical session");
+            }
+        }
     }
 
     #[test]

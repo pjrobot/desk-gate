@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use crate::memory;
 use crate::platform::{BackendError, MemoryProbe, Result};
 
-/// Available memory from `/proc/meminfo`.
+/// Memory from `/proc/meminfo`.
 pub struct ProcMeminfo {
     path: PathBuf,
 }
@@ -40,6 +40,12 @@ impl MemoryProbe for ProcMeminfo {
         memory::available_mib(&text)
             .ok_or_else(|| BackendError::new(format!("no MemAvailable in {}", self.path.display())))
     }
+
+    fn installed_mib(&mut self) -> Result<u64> {
+        let text = std::fs::read_to_string(&self.path)?;
+        memory::installed_mib(&text)
+            .ok_or_else(|| BackendError::new(format!("no MemTotal in {}", self.path.display())))
+    }
 }
 
 /// The uid at the other end of `stream`, from the kernel (`SO_PEERCRED`): it
@@ -64,10 +70,14 @@ mod tests {
         let path = dir.0.join("meminfo");
         let mut probe = ProcMeminfo { path: path.clone() };
         assert!(probe.available_mib().is_err());
+        assert!(probe.installed_mib().is_err());
         std::fs::write(&path, "MemTotal:       49000000 kB\n").unwrap();
         let error = probe.available_mib().unwrap_err();
         assert!(error.0.starts_with("no MemAvailable in "), "{error}");
+        assert_eq!(probe.installed_mib(), Ok(47_851));
         std::fs::write(&path, "MemAvailable:   10485760 kB\n").unwrap();
         assert_eq!(probe.available_mib(), Ok(10_240));
+        let error = probe.installed_mib().unwrap_err();
+        assert!(error.0.starts_with("no MemTotal in "), "{error}");
     }
 }

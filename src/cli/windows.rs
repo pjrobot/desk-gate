@@ -20,6 +20,7 @@ use super::{CommandHelp, Wake, config_path, fail, misuse, run_dir, run_loop};
 use crate::clock::{self, SystemZone};
 use crate::control::Control;
 use crate::daemon::{Backends, Daemon, Settings};
+use crate::memory;
 use crate::platform::windows::agents::Agents;
 use crate::platform::windows::idle::LastInput;
 use crate::platform::windows::sessions::{self, WtsSessions};
@@ -74,7 +75,13 @@ fn settings() -> std::result::Result<Store, String> {
         Err(e) => return Err(format!("{}: {e}", file.display())),
     }
     // Local users are not gated on Windows yet.
-    Store::load(file, Box::new(identity::resolve), false).map_err(|e| e.to_string())
+    Store::load(
+        file,
+        Box::new(identity::resolve),
+        false,
+        memory::automatic_floor_mib(GlobalMemory.installed_mib().ok()),
+    )
+    .map_err(|e| e.to_string())
 }
 
 /// Makes the runtime directory, for administrators alone to change: the
@@ -141,6 +148,7 @@ fn serve(
     let store = settings()?;
     let Effective {
         config,
+        limits,
         gate,
         gated,
         missing,
@@ -196,7 +204,6 @@ fn serve(
         gated,
     ));
     let enforcer = WfpEnforcer::new(gate, Keys::installed()).map_err(|e| e.to_string())?;
-    let limits = config.limits();
     let mut daemon = Daemon::new(
         Backends {
             enforcer,
@@ -575,6 +582,7 @@ pub(super) fn probe(command: &CommandHelp, idle_seconds: Option<&String>) -> Exi
         Ok(mib) => println!("memory: {mib} MiB available"),
         Err(e) => println!("memory: unreadable ({e})"),
     }
+    super::print_installed(GlobalMemory.installed_mib());
     match sessions::sessions() {
         Ok(sessions) => {
             for s in &sessions {

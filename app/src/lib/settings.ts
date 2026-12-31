@@ -65,7 +65,7 @@ export const NUMBERS: Record<NumberName, Wording> = {
   min_mem_available_mib: {
     label: "Memory to keep free",
     unit: "MiB",
-    explains: "With less memory available than this, nobody is let in.",
+    explains: "With less memory available than this, nobody is let in. 0 turns this off.",
     zero: "off",
   },
   gpu_reset_cooldown_minutes: {
