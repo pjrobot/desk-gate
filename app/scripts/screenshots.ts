@@ -83,6 +83,17 @@ try {
     await page.getByRole("button", { name: "Remove 2001:db8::10" }).click();
     await page.getByText("2001:db8::10").waitFor({ state: "detached" });
     await save("edited-clients");
+    // Who might be added: whoever is connected, and the rest once asked for.
+    await open("scene=in_use");
+    await page.getByRole("button", { name: "Who is gated" }).click();
+    await page.getByRole("button", { name: "Add transcriber" }).waitFor();
+    await save("suggested-clients");
+    await page.getByText("Machines on the network (2)").click();
+    await page.getByText("build-box.example").waitFor();
+    await page.getByRole("button", { name: "Add 192.0.2.20" }).click();
+    await page.getByRole("button", { name: "Remove 192.0.2.20" }).waitFor();
+    await page.getByText("Machines on the network (1)").waitFor();
+    await save("suggested-machines");
     // Where users can't be gated, one in the file is not said to be blocked.
     await open("scene=in_use&windows");
     await page.getByRole("button", { name: "Who is gated (2)" }).click();
@@ -107,6 +118,10 @@ try {
     await page.keyboard.press("Enter");
     await page.getByRole("button", { name: "Remove 8080" }).waitFor();
     await save("open-gated-ports");
+    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "Check the connection" }).click();
+    await page.getByText("It answers requests.").waitFor();
+    await save("check");
     await page.getByRole("button", { name: "Back" }).click();
     await page.getByRole("button", { name: "Time to finish" }).click();
     await save("change-a-number", false);

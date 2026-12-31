@@ -5,6 +5,7 @@ pub mod idle;
 pub mod journal;
 pub mod listeners;
 pub mod logind;
+pub mod neighbours;
 pub mod nft;
 pub mod notify;
 pub mod sockdiag;

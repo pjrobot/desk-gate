@@ -2,7 +2,20 @@
  * Looks at the gate for every state the window has, with invented values. The unit tests
  * describe each one, and the mocked backend serves them to a browser for the screenshots.
  */
-import type { AppState, Change, DaemonSettings, Gate, PortCandidate, Status } from "./protocol.ts";
+
+import candidates from "../../fixtures/candidates.json" with { type: "json" };
+import report from "../../fixtures/check.json" with { type: "json" };
+import type {
+  AppState,
+  Change,
+  CheckReport,
+  ClientCandidates,
+  DaemonSettings,
+  Gate,
+  Names,
+  PortCandidate,
+  Status,
+} from "./protocol.ts";
 
 /** Mon 21 Dec 2026, 18:20 UTC. */
 export const NOW = 1_797_877_200;
@@ -107,12 +120,11 @@ export const SETTINGS: DaemonSettings = {
   gpu_reset_cooldown_minutes: { value: 0, default: 0 },
 };
 
-/** Ollama is gated already, so only the others are offered. */
-export const PORT_CANDIDATES: PortCandidate[] = [
-  { port: 8080, services: ["llama-swap", "LocalAI", "llama.cpp"] },
-  { port: 8188, services: ["ComfyUI"] },
-  { port: 11434, services: ["Ollama"] },
-];
+/** What the shell finds on the machine, as its tests wrote it. Ollama is gated already. */
+export const PORT_CANDIDATES: PortCandidate[] = candidates.ports;
+export const CLIENT_CANDIDATES: ClientCandidates = candidates.clients;
+export const NAMES: Names = candidates.names;
+export const REPORT = report as CheckReport;
 
 export type SceneName = keyof typeof GATES | "checking";
 

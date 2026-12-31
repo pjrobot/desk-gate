@@ -759,3 +759,74 @@ fn a_config_command_that_is_not_understood_exits_2() {
         assert!(stderr(&output).contains("Usage: desk-gate config"));
     }
 }
+
+/// A service that answers as Ollama does, with one model on the CPU.
+fn an_ollama() -> u16 {
+    use std::io::{Read as _, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut request = [0; 1024];
+            let read = stream.read(&mut request).unwrap();
+            let body = if request[..read].starts_with(b"GET /api/ps ") {
+                r#"{"models":[{"name":"slow","size":100,"size_vram":0}]}"#
+            } else {
+                "Ollama is running"
+            };
+            let _ = write!(stream, "HTTP/1.0 200 OK\r\n\r\n{body}");
+        }
+    });
+    port
+}
+
+#[test]
+fn check_follows_a_request_as_far_as_it_gets() {
+    let port = an_ollama().to_string();
+    let desk = Desk::with_a_daemon();
+    let config = |args: &[&str]| {
+        let output = desk.gate(&[&["config"], args].concat());
+        assert!(output.status.success(), "{args:?}: {}", stderr(&output));
+    };
+    config(&["add", "ports", &port]);
+    config(&["remove", "ports", "11434"]);
+
+    // Another machine is gated, and the service listens on loopback.
+    let stuck = desk.gate(&["check"]);
+    assert_eq!(stuck.status.code(), Some(1), "{}", stderr(&stuck));
+    let text = stdout(&stuck);
+    assert!(
+        text.contains("note     The gate is shut: session 2 in use."),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("\nport {port}\n  problem  It listens for")),
+        "{text}"
+    );
+    assert!(!text.contains("It answers"), "{text}");
+
+    // Accounts on this machine can reach it there.
+    config(&["remove", "sources", "192.0.2.10"]);
+    config(&["add", "users", "ci-runner"]);
+    let through = desk.gate(&["check"]);
+    let text = stdout(&through);
+    assert!(through.status.success(), "{text}{}", stderr(&through));
+    assert!(text.contains("ok       It answers requests."), "{text}");
+    assert!(text.contains("slow runs on the CPU"), "{text}");
+
+    let json = stdout(&desk.gate(&["check", "--json"]));
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json[0]["port"], serde_json::Value::Null);
+    assert_eq!(json[1]["port"].to_string(), port);
+    assert_eq!(json[1]["outcome"], "fine");
+}
+
+#[test]
+fn check_needs_the_daemon_and_nothing_else_after_it() {
+    let desk = Desk::without_a_daemon();
+    let output = desk.gate(&["check"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("the daemon is not running"));
+    assert_eq!(desk.gate(&["check", "now"]).status.code(), Some(2));
+}

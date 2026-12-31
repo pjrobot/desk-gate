@@ -104,7 +104,9 @@ Use it to check a desktop or distribution before claiming it in the README or in
   generic over the backends and tested against fakes. `src/control.rs` is who may ask the
   daemon for what. `src/settings.rs` reads `desk-gate.toml` and writes changes into it.
   `src/ruleset.rs` renders the nftables text. `src/services.rs` is the known services and their
-  usual ports, which the tray app offers. `src/state.rs`, `src/protocol.rs` and `src/config.rs` are the formats.
+  usual ports, and `src/clients.rs` who might be worth gating; the tray app offers both.
+  `src/check.rs` is `desk-gate check` and the app's page for it: it runs in whoever asks, never
+  in the daemon, which makes no requests to the services it guards. `src/state.rs`, `src/protocol.rs` and `src/config.rs` are the formats.
 - **What touches the machine is behind the traits in `src/platform/mod.rs`**: `Enforcer`,
   `SessionProbe`, `IdleSource`, `MemoryProbe`, `GpuFaultProbe`. `src/platform/linux/` holds
   Linux's implementations and `src/platform/windows/` Windows's. Another operating system is
@@ -234,7 +236,7 @@ with or without administrator rights). `src/cli/windows.rs` puts them together: 
   only lay that out.
 - **`app/fixtures/` is shared by both sides' tests.** `reasons.json` lists every reason the
   daemon can give and the tray picture for it. `app-state.json` is what the shell sends the
-  window, written by the shell's tests (`DESK_GATE_WRITE_FIXTURES=1 cargo test` rewrites it).
+  window, and `settings.json`, `candidates.json` and `check.json` the rest, written by the shell's tests (`DESK_GATE_WRITE_FIXTURES=1 cargo test` rewrites it).
 - **The state icons are the SVGs in `app/src/icons/`**, one for each `TrayState`. The window
   uses them as masks over the theme's colours (`state-icon-*` in `app.css`). The tray shows
   the PNGs in `app/src-tauri/icons/tray/`, drawn from the same shapes at each size; nothing
@@ -357,7 +359,9 @@ publishes nothing.
   `DESK_GATE_RUN` says.
 - **(Tray app) A client only.** It never touches the firewall, holds no privileges, and sends
   the daemon nothing but `status`, `override`, `auto`, `settings`, `add`, `remove` and `set`. Who may
-  do what is the daemon's decision; a refusal is shown in the daemon's words.
+  do what is the daemon's decision; a refusal is shown in the daemon's words. Beside the daemon
+  it talks only to the services on the gated ports, for the connection check, with GETs that
+  change nothing.
 - **(Tray app) The protocol's types are not copied.** The shell uses the root crate's. The
   window's TypeScript describes the JSON, and the shared fixtures fail one side's tests when
   the other changes it. A new reason in `src/decide.rs` fails the shell's tests until it is

@@ -1,0 +1,31 @@
+{
+  "error": null,
+  "findings": [
+    {
+      "outcome": "note",
+      "port": null,
+      "says": "The gate is shut: session 3 in use. Gated clients are refused until it opens."
+    },
+    {
+      "advice": "If it is ComfyUI: start it with --listen 0.0.0.0. Everyone on your network can use it then: desk-gate stops only the clients you list.",
+      "outcome": "problem",
+      "port": 8188,
+      "says": "It listens for programs on this machine only, so no other machine can reach it."
+    },
+    {
+      "outcome": "fine",
+      "port": 11434,
+      "says": "Something is listening, and open to other machines."
+    },
+    {
+      "outcome": "note",
+      "port": 11434,
+      "says": "No gated client is connected to it now."
+    },
+    {
+      "outcome": "fine",
+      "port": 11434,
+      "says": "It answers requests."
+    }
+  ]
+}

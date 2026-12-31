@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check } from "@/components/Check.tsx";
 import { Controls } from "@/components/Controls.tsx";
 import { Gated, gatedCount } from "@/components/Gated.tsx";
 import { History } from "@/components/History.tsx";
@@ -11,7 +12,9 @@ import { describe, describeChange } from "@/lib/describe.ts";
 import type {
   Action,
   AppState,
+  ClientCandidates,
   DaemonSettings,
+  Names,
   PortCandidate,
   SettingsChange,
 } from "@/lib/protocol.ts";
@@ -24,9 +27,12 @@ const TITLE = {
   history: "Recent changes",
   settings: "Settings",
   ports: "Gated ports",
+  check: "Connection",
 } as const;
 
 const NOTHING: AppState = { gate: null, history: [], checkedAt: 0 };
+
+const NO_CLIENTS: ClientCandidates = { machines: [], accounts: [] };
 
 export function App() {
   const [state, setState] = useState(NOTHING);
@@ -37,6 +43,8 @@ export function App() {
   const [startsAtLogin, setStartsAtLogin] = useState<boolean | null>(null);
   const [settings, setSettings] = useState<DaemonSettings | null>(null);
   const [candidates, setCandidates] = useState<PortCandidate[]>([]);
+  const [clientCandidates, setClientCandidates] = useState(NO_CLIENTS);
+  const [names, setNames] = useState<Names>({});
   const [changing, setChanging] = useState(false);
 
   const [page, setPage] = useState<keyof typeof TITLE | null>(null);
@@ -154,13 +162,33 @@ export function App() {
       live = false;
     };
   }, [open]);
+  // And who is about, each time that page is opened or the gated ports change. The names follow,
+  // as they can take a while.
+  const gatedPorts = open === "gated" ? settings?.ports.join(" ") : undefined;
+  useEffect(() => {
+    if (gatedPorts === undefined) return;
+    let live = true;
+    const look = async () => {
+      const found = await backend.clientCandidates(
+        gatedPorts.split(" ").filter(Boolean).map(Number),
+      );
+      if (!live) return;
+      setClientCandidates(found);
+      const named = await backend.namesOf(found.machines.map(({ address }) => address));
+      if (live) setNames(named);
+    };
+    look().catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [gatedPorts]);
   const show = (next: keyof typeof TITLE, row: HTMLElement) => {
     cameFrom.current = row;
     setPage(next);
   };
   const close = useCallback(() => {
-    // The ports are a page of the settings.
-    setPage((from) => (from === "ports" ? "settings" : null));
+    // These two are pages of the settings.
+    setPage((from) => (from === "ports" || from === "check" ? "settings" : null));
     // Back to the row that led to the page, once it is on screen again.
     requestAnimationFrame(() => cameFrom.current?.focus());
   }, []);
@@ -195,6 +223,8 @@ export function App() {
               gated={view.gated}
               allowed={view.tone === "allowed"}
               settings={settings}
+              candidates={clientCandidates}
+              names={names}
               busy={changing}
               onChange={changeSettings}
             />
@@ -210,8 +240,10 @@ export function App() {
               busy={changing}
               onChange={changeSettings}
               onPorts={() => setPage("ports")}
+              onCheck={() => setPage("check")}
             />
           )}
+          {open === "check" && <Check />}
           {open === "ports" && settings && (
             <Ports
               settings={settings}

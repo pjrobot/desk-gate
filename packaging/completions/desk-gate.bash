@@ -4,7 +4,7 @@ _desk_gate() {
     local cur prev
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD - 1]}"
-    local commands="status allow block auto config daemon agent load close probe completions help version"
+    local commands="status allow block auto config check daemon agent load close probe completions help version"
 
     local lists="sources users ports"
     local numbers="idle_minutes drain_seconds min_mem_available_mib gpu_reset_cooldown_minutes"
@@ -14,7 +14,7 @@ _desk_gate() {
         return
     fi
     case "${COMP_WORDS[1]}" in
-        status)
+        status | check)
             mapfile -t COMPREPLY < <(compgen -W "--json --help" -- "$cur")
             ;;
         allow | block)

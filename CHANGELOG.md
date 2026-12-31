@@ -8,6 +8,13 @@ The release candidates' notes are on the
 - The tray app's gated ports page offers the ports in use on the machine that Ollama, llama.cpp,
   llama-swap, LocalAI, LM Studio, KoboldCpp, TabbyAPI, ComfyUI, vLLM or SGLang usually has, each
   with a button that adds it.
+- "Who is gated" offers clients to add: the machines and users with a connection open to a
+  gated port, the machines this one has lately talked to, by name where the network knows one,
+  and the accounts on this machine.
+- **`desk-gate check`, and "Check the connection" in the app's settings**, for when a client
+  can't reach a service or gets no answer. For each gated port it says whether something is
+  listening, for other machines too, which gated clients are connected, whether it answers, and
+  for Ollama whether the loaded models are on the GPU, with what to do about a problem.
 
 ## 0.2.3 (2026-12-31)
 

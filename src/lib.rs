@@ -11,6 +11,8 @@
 //!   machine, behind traits, one implementation per operating system.
 
 pub mod agent;
+pub mod check;
+pub mod clients;
 pub mod clock;
 pub mod config;
 pub mod control;

@@ -10,6 +10,7 @@ _desk-gate() {
         'block:keep the clients out, even when idle or locked'
         'auto:drop the override'
         'config:show or change who is gated, on which ports, and when'
+        'check:look for what keeps a gated client from its answer'
         'daemon:decide and enforce; what desk-gate.service runs'
         'agent:report idle to the daemon; what desk-gate-agent.service runs'
         'load:(re)load the firewall table, with the clients blocked'
@@ -28,6 +29,9 @@ _desk-gate() {
     case "${words[2]}" in
         status)
             _arguments '--json[print the status as JSON]' '--help[show help]'
+            ;;
+        check)
+            _arguments '--json[print the findings as JSON]' '--help[show help]'
             ;;
         allow | block)
             _values 'duration' 30min 1hour 2hours 4hours 8hours

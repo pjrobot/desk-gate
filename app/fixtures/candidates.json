@@ -1,0 +1,52 @@
+{
+  "clients": {
+    "accounts": [
+      {
+        "connected": false,
+        "name": "backup",
+        "service": true
+      },
+      {
+        "connected": false,
+        "name": "guest",
+        "service": false
+      },
+      {
+        "connected": true,
+        "name": "transcriber",
+        "service": true
+      }
+    ],
+    "machines": [
+      {
+        "address": "192.0.2.30",
+        "connected": true
+      },
+      {
+        "address": "192.0.2.20",
+        "connected": false
+      },
+      {
+        "address": "192.0.2.40",
+        "connected": false
+      }
+    ]
+  },
+  "names": {
+    "192.0.2.20": "build-box.example"
+  },
+  "ports": [
+    {
+      "port": 8080,
+      "services": ["llama-swap", "LocalAI", "llama.cpp"]
+    },
+    {
+      "port": 8188,
+      "services": ["ComfyUI"]
+    },
+    {
+      "port": 11434,
+      "services": ["Ollama"]
+    }
+  ]
+}
