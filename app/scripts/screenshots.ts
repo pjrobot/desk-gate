@@ -67,8 +67,7 @@ try {
       await open("scene=in_use");
       await page.getByRole("button", { name: title }).click();
       if (title === "Settings") {
-        // On once the shell has answered, which is after the click.
-        await page.getByRole("checkbox").click();
+        // On by default, once the shell has answered.
         await page.getByRole("checkbox", { checked: true }).waitFor();
         await page.waitForTimeout(100);
       }
