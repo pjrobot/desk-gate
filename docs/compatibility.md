@@ -25,6 +25,10 @@ enforcing) and 263 (Arch Linux). The daemon ran under its hardened unit on all o
 with 1.1.3, 1.1.6 and 1.1.7, and beside an active `ufw` (Ubuntu) and `firewalld` (Fedora), for
 IPv4 and IPv6 clients.
 
+**Containers.** Ports redirected to another network namespace, as Docker and Podman publish
+them, are gated in a test with real nftables and connections, over IPv4 and IPv6
+(`mise run test-netns`). Docker and Podman themselves have not been run.
+
 **The binaries.** The daemon that has run on a real desktop was an x86_64 build from a
 checkout, linked against glibc. The static x86_64 binary in the releases has run in CI, where
 the tests run it, and in the virtual machines.

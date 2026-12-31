@@ -15,6 +15,13 @@
 //!   whenever the gate is open, and for the drain time after it shuts.
 //!   Without it, the gated clients' established connections are reset.
 //!
+//! A port that Docker or Podman publishes for a container is redirected before
+//! any of these chains see it: from another machine the packets are forwarded,
+//! and never reach `input`; from this one they pass `output` with the
+//! container's port on them. So redirected connections (`ct status dnat`) are
+//! matched by the port the client asked for, in `forward` and in `output`.
+//! What this machine only routes is not redirected, and is left alone.
+//!
 //! Both expire by themselves, so a daemon that dies or hangs, open or
 //! mid-drain, leaves the clients first blocked and then cut off, with no
 //! further help from it.
@@ -74,6 +81,8 @@ impl Gate {
         } else {
             String::new()
         };
+        // Redirected here, by the port the client asked for.
+        let redirected = format!("meta l4proto tcp ct status dnat ct original proto-dst {ports}");
         // `tcp flags & rst != rst`: a reset is never answered with a reset,
         // so rejecting one only drops it, and the resets these rules send
         // pass through the other chain on their way.
@@ -107,10 +116,21 @@ table {TABLE} {{
         tcp dport {ports} ip saddr @gated4 {old}
         tcp dport {ports} ip6 saddr @gated6 {old}
     }}
+    chain forward {{
+        type filter hook forward priority filter - 5; policy accept;
+        {redirected} ip saddr @gated4 {new}
+        {redirected} ip6 saddr @gated6 {new}
+        {redirected} ip saddr @gated4 {old}
+        {redirected} ip6 saddr @gated6 {old}
+        {redirected} ip daddr @gated4 {old}
+        {redirected} ip6 daddr @gated6 {old}
+    }}
     chain output {{
         type filter hook output priority filter - 5; policy accept;
         tcp dport {ports} meta skuid @gated_uids {new}
         tcp dport {ports} meta skuid @gated_uids {old}
+        {redirected} meta skuid @gated_uids {new}
+        {redirected} meta skuid @gated_uids {old}
         tcp sport {ports} ip daddr @gated4 {old}
         tcp sport {ports} ip6 daddr @gated6 {old}
     }}
@@ -271,8 +291,25 @@ mod tests {
             assert!(line.contains("tcp flags & rst != rst"), "{line}");
             assert!(!line.contains("@open"), "{line}");
         }
-        assert_eq!(rules.matches("ct state established").count(), 5);
-        assert_eq!(rules.matches("ct state new").count(), 3);
+        assert_eq!(rules.matches("ct state established").count(), 10);
+        assert_eq!(rules.matches("ct state new").count(), 6);
+    }
+
+    #[test]
+    fn forwarded_connections_are_gated_only_when_redirected_here() {
+        let rules = gate().load();
+        let forward = rules
+            .split("chain forward {")
+            .nth(1)
+            .and_then(|rest| rest.split('}').next())
+            .unwrap();
+        for line in forward.lines().filter(|l| l.contains("reject")) {
+            assert!(
+                line.contains("ct status dnat ct original proto-dst 11434 "),
+                "{line}"
+            );
+        }
+        assert_eq!(forward.matches("reject").count(), 6);
     }
 
     #[test]
