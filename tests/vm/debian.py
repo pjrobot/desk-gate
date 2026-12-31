@@ -11,6 +11,8 @@ class Guest(linux.Plasma, linux.Apt, linux.Guest):
     images = "https://cloud.debian.org/images/cloud/trixie/latest/"
     sums = "SHA512SUMS"
     desktop_version = "dpkg-query -W plasma-workspace"
+    engine = "docker"
+    engine_install = "sudo apt-get -q update && sudo DEBIAN_FRONTEND=noninteractive apt-get -q install -y docker.io"
     setup = """
 export DEBIAN_FRONTEND=noninteractive
 apt-get -q update

@@ -174,6 +174,7 @@ class Guest:
     package = "desk-gate-windows-x86_64.msi"
     user = USER
     gates_accounts = False  # `users` are refused overrides here, and nothing else
+    engine = None
     # What shuts the gate on a daemon that hangs is a thread of its own process, and freezing
     # the process from outside freezes that too.
     shuts_when_frozen = False
