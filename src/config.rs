@@ -25,7 +25,9 @@ pub struct Config {
     pub users: Vec<String>,
     pub idle_minutes: u64,
     pub poll_seconds: u64,
-    pub min_mem_available_mib: u64,
+    /// `None` when the file doesn't set it: then it follows from the
+    /// machine's memory ([`crate::memory::automatic_floor_mib`]).
+    pub min_mem_available_mib: Option<u64>,
     pub mem_resume_margin_mib: u64,
     pub gpu_reset_cooldown_minutes: u64,
     pub open_ttl: u64,
@@ -41,7 +43,7 @@ impl Default for Config {
             users: Vec::new(),
             idle_minutes: 10,
             poll_seconds: 15,
-            min_mem_available_mib: 8192,
+            min_mem_available_mib: None,
             mem_resume_margin_mib: 2048,
             gpu_reset_cooldown_minutes: 0,
             open_ttl: 60,
@@ -169,9 +171,10 @@ impl Config {
             .collect()
     }
 
-    pub fn limits(&self) -> Limits {
+    /// `automatic_floor_mib` is the memory floor where the file sets none.
+    pub fn limits(&self, automatic_floor_mib: u64) -> Limits {
         Limits {
-            min_mem_mib: self.min_mem_available_mib,
+            min_mem_mib: self.min_mem_available_mib.unwrap_or(automatic_floor_mib),
             mem_resume_margin_mib: self.mem_resume_margin_mib,
             gpu_cooldown_seconds: self.gpu_reset_cooldown_minutes.saturating_mul(60),
             idle_minutes: self.idle_minutes,
@@ -199,7 +202,7 @@ fn position(text: &str, offset: usize) -> (usize, usize) {
 }
 
 /// The line (from 1) on which `key` is set, if it is.
-fn line_of(text: &str, key: &str) -> Option<usize> {
+pub(crate) fn line_of(text: &str, key: &str) -> Option<usize> {
     text.lines()
         .position(|line| {
             line.trim_start()
@@ -234,13 +237,15 @@ pub fn resolve_uids(users: &[String], passwd: &str) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::memory;
 
     #[test]
     fn an_empty_file_is_the_defaults() {
         let config = Config::parse("").unwrap();
         assert_eq!(config, Config::default());
         assert_eq!(config.ports, [11434]);
-        assert_eq!(config.limits().gpu_cooldown_seconds, 0);
+        assert_eq!(config.limits(3072).gpu_cooldown_seconds, 0);
+        assert_eq!(config.limits(3072).min_mem_mib, 3072);
     }
 
     #[test]
@@ -271,7 +276,8 @@ mod tests {
             ["2001:db8::10".parse::<Ipv6Addr>().unwrap()]
         );
         assert_eq!(config.clients(), "192.0.2.10 2001:db8::10 ci-runner");
-        assert_eq!(config.limits().idle_minutes, 7);
+        assert_eq!(config.limits(3072).idle_minutes, 7);
+        assert_eq!(config.limits(3072).min_mem_mib, 1);
         assert_eq!(config.open_ttl, 45);
     }
 
@@ -287,7 +293,8 @@ mod tests {
         ] {
             assert_eq!(Config::parse(example).unwrap(), Config::default());
             // Uncommented, every setting it documents is one the daemon
-            // knows, at the default the comment claims.
+            // knows, at the default the comment claims. The memory floor's
+            // default is the machine's; the example shows the highest.
             let uncommented: String = example
                 .lines()
                 .filter_map(|line| line.strip_prefix('#'))
@@ -295,7 +302,13 @@ mod tests {
                 .map(|line| format!("{line}\n"))
                 .collect();
             assert_eq!(uncommented.lines().count(), settings);
-            assert_eq!(Config::parse(&uncommented).unwrap(), Config::default());
+            assert_eq!(
+                Config::parse(&uncommented).unwrap(),
+                Config {
+                    min_mem_available_mib: Some(memory::automatic_floor_mib(None)),
+                    ..Config::default()
+                }
+            );
         }
     }
 

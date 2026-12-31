@@ -1603,6 +1603,10 @@ pub(crate) mod tests {
         fn available_mib(&mut self) -> Result<u64> {
             Ok(32_768)
         }
+
+        fn installed_mib(&mut self) -> Result<u64> {
+            Ok(65_536)
+        }
     }
 
     impl GpuFaultProbe for Plenty {

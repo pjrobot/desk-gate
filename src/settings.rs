@@ -16,7 +16,8 @@ use std::path::PathBuf;
 
 use toml_edit::{Array, DocumentMut, Item, RawString, Value as TomlValue};
 
-use crate::config::{Config, ConfigError};
+use crate::config::{self, Config, ConfigError};
+use crate::decide::Limits;
 use crate::protocol::{List, Number, Request, Settings, Value};
 use crate::ruleset::Gate;
 
@@ -78,11 +79,12 @@ pub fn in_range(number: Number, value: u64) -> Result<(), String> {
     }
 }
 
-fn number_of(config: &Config, number: Number) -> u64 {
+/// `floor` is the memory floor where the file sets none.
+fn number_of(config: &Config, number: Number, floor: u64) -> u64 {
     match number {
         Number::IdleMinutes => config.idle_minutes,
         Number::DrainSeconds => config.drain_seconds,
-        Number::MinMemAvailableMib => config.min_mem_available_mib,
+        Number::MinMemAvailableMib => config.min_mem_available_mib.unwrap_or(floor),
         Number::GpuResetCooldownMinutes => config.gpu_reset_cooldown_minutes,
     }
 }
@@ -98,6 +100,7 @@ pub struct Edit {
 #[derive(Debug, Clone)]
 pub struct Effective {
     pub config: Config,
+    pub limits: Limits,
     pub gate: Gate,
     /// The gated users' numbers. Not the gate's `uids`, which are empty
     /// where local users can't be gated.
@@ -113,18 +116,26 @@ pub struct Store {
     accounts: Accounts,
     /// Whether the firewall here can tell local users apart.
     gates_users: bool,
+    /// The memory floor in MiB where the file sets none.
+    floor: u64,
 }
 
 impl Store {
     /// Reads the file. One that isn't there sets nothing; one that can't be
     /// read or understood is an error, as leaving out a client would open
     /// the gate to it.
-    pub fn load(file: PathBuf, accounts: Accounts, gates_users: bool) -> Result<Self, ConfigError> {
+    pub fn load(
+        file: PathBuf,
+        accounts: Accounts,
+        gates_users: bool,
+        automatic_floor_mib: u64,
+    ) -> Result<Self, ConfigError> {
         Ok(Self {
             config: Config::load(&file)?,
             file,
             accounts,
             gates_users,
+            floor: automatic_floor_mib,
         })
     }
 
@@ -163,6 +174,7 @@ impl Store {
             drain_seconds: config.drain_seconds,
         };
         Effective {
+            limits: config.limits(self.floor),
             config,
             gate,
             gated,
@@ -187,7 +199,7 @@ impl Store {
         let edited = match change {
             Change::Add(list, value) => self.add(&text, &now, *list, value, desk)?,
             Change::Remove(list, value) => remove(&text, &now, *list, value)?,
-            Change::Set(number, value) => set(&text, &now, *number, *value)?,
+            Change::Set(number, value) => set(&text, &now, *number, *value, self.floor)?,
         };
         let Some(edited) = edited else {
             return Ok(None);
@@ -296,8 +308,8 @@ impl Store {
     pub fn view(&self) -> Settings {
         let defaults = Config::default();
         let number = |number: Number| Value {
-            value: number_of(&self.config, number),
-            default: number_of(&defaults, number),
+            value: number_of(&self.config, number, self.floor),
+            default: number_of(&defaults, number, self.floor),
         };
         Settings {
             file: self.file.display().to_string(),
@@ -352,13 +364,29 @@ fn set(
     now: &Config,
     number: Number,
     value: Option<u64>,
+    floor: u64,
 ) -> Result<Option<String>, String> {
-    let default = number_of(&Config::default(), number);
     if let Some(value) = value {
         in_range(number, value)?;
     }
-    let wanted = value.unwrap_or(default);
-    if wanted == number_of(now, number) {
+    // The memory floor's default is the machine's, so a number in the file
+    // is never the same as none, even when they agree today.
+    let (wanted, so_already) = match (number, value) {
+        (Number::MinMemAvailableMib, None) => {
+            return now
+                .min_mem_available_mib
+                .map(|_| without(text, number.name()))
+                .transpose();
+        }
+        (Number::MinMemAvailableMib, Some(value)) => {
+            (value, now.min_mem_available_mib == Some(value))
+        }
+        _ => {
+            let wanted = value.unwrap_or_else(|| number_of(&Config::default(), number, floor));
+            (wanted, wanted == number_of(now, number, floor))
+        }
+    };
+    if so_already {
         return Ok(None);
     }
     let mut document = document(text)?;
@@ -399,6 +427,28 @@ fn edit_list(
     }
     edit(&mut array);
     Ok(with_new_line(text, list.name(), array.to_string().trim()))
+}
+
+/// `text` with the line that sets `name` made a comment, which is how the
+/// example shows a setting left at its default. A line that isn't written
+/// plainly (a quoted name) is taken out.
+fn without(text: &str, name: &str) -> Result<String, String> {
+    let Some(at) = config::line_of(text, name) else {
+        let mut document = document(text)?;
+        document.remove(name);
+        return Ok(document.to_string());
+    };
+    Ok(text
+        .split_inclusive('\n')
+        .zip(1..)
+        .map(|(line, number)| {
+            if number == at {
+                format!("#{}", line.trim_start())
+            } else {
+                line.to_string()
+            }
+        })
+        .collect())
 }
 
 /// `text` with a setting it does not have yet: in place of the example's
@@ -508,7 +558,7 @@ pub(crate) mod tests {
     }
 
     fn load(dir: &RunDir) -> Result<Store, ConfigError> {
-        Store::load(dir.0.join("desk-gate.toml"), accounts(), true)
+        Store::load(dir.0.join("desk-gate.toml"), accounts(), true, 3072)
     }
 
     fn text(dir: &RunDir) -> String {
@@ -560,7 +610,7 @@ pub(crate) mod tests {
     fn where_users_cannot_be_gated_none_is_added() {
         let dir = RunDir::new();
         std::fs::write(dir.0.join("desk-gate.toml"), "users = [\"ci-runner\"]\n").unwrap();
-        let mut store = Store::load(dir.0.join("desk-gate.toml"), accounts(), false).unwrap();
+        let mut store = Store::load(dir.0.join("desk-gate.toml"), accounts(), false, 3072).unwrap();
         assert!(!store.view().gates_users);
         let error = add(&mut store, List::Users, "ci-runner").unwrap_err();
         assert!(error.contains("can't be gated on Windows"), "{error}");
@@ -674,6 +724,56 @@ pub(crate) mod tests {
         make(&mut store, Change::Set(Number::DrainSeconds, None)).unwrap();
         let value = store.view().drain_seconds;
         assert_eq!((value.value, value.default), (120, 120));
+    }
+
+    #[test]
+    fn the_memory_floor_is_the_machines_until_the_file_sets_one() {
+        let dir = RunDir::new();
+        let example = include_str!("../desk-gate.toml.example");
+        let mut store = store(&dir, example);
+        let floor = |store: &Store| {
+            let value = store.view().min_mem_available_mib;
+            assert_eq!(store.effective().limits.min_mem_mib, value.value);
+            (value.value, value.default)
+        };
+        let set = |store: &mut Store, value| {
+            make(store, Change::Set(Number::MinMemAvailableMib, value)).unwrap();
+        };
+        assert_eq!(floor(&store), (3072, 3072));
+        set(&mut store, None);
+        assert_eq!(text(&dir), example);
+
+        // Asked for by number, it stays that number on any machine.
+        set(&mut store, Some(3072));
+        assert!(text(&dir).contains("\nmin_mem_available_mib = 3072\n"));
+        set(&mut store, Some(4096));
+        assert_eq!(floor(&store), (4096, 3072));
+
+        // Back to the default is back to the machine's, not to a number.
+        set(&mut store, None);
+        assert_eq!(floor(&store), (3072, 3072));
+        assert_eq!(
+            text(&dir),
+            example.replace(
+                "#min_mem_available_mib = 8192",
+                "#min_mem_available_mib = 4096"
+            )
+        );
+        assert_eq!(floor(&load(&dir).unwrap()), (3072, 3072));
+    }
+
+    #[test]
+    fn a_floor_written_in_an_unusual_way_goes_back_to_the_default() {
+        for file in [
+            "\"min_mem_available_mib\" = 4096\nidle_minutes = 5\n",
+            "  min_mem_available_mib=4096 # mine\nidle_minutes = 5",
+        ] {
+            let dir = RunDir::new();
+            let mut store = store(&dir, file);
+            make(&mut store, Change::Set(Number::MinMemAvailableMib, None)).unwrap();
+            assert_eq!(store.view().min_mem_available_mib.value, 3072, "{file}");
+            assert_eq!(store.view().idle_minutes.value, 5, "{file}");
+        }
     }
 
     #[test]

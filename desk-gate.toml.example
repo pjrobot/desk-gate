@@ -29,7 +29,8 @@
 
 # Block whenever available memory (MemAvailable) is under this floor, even
 # during `desk-gate allow`. After such a block, resume only once it is above
-# the floor plus the margin, so the gate doesn't flap.
+# the floor plus the margin, so the gate doesn't flap. Unset, the floor is a
+# sixth of the installed memory, from 2048 to 8192: 3072 on a 16 GB machine.
 #min_mem_available_mib = 8192
 #mem_resume_margin_mib = 2048
 

@@ -113,7 +113,7 @@ impl<E: Enforcer, S: SessionProbe, M: MemoryProbe, G: GpuFaultProbe> Daemon<E, S
     fn adopt(&mut self) {
         let Some(store) = &self.store else { return };
         let effective = store.effective();
-        self.settings.limits = effective.config.limits();
+        self.settings.limits = effective.limits;
         self.settings.drain_seconds = effective.config.drain_seconds;
         self.settings.clients = effective.config.clients();
         self.control.set_settings(
@@ -599,6 +599,10 @@ mod tests {
                 .borrow()
                 .memory_mib
                 .ok_or_else(|| BackendError::new("unreadable"))
+        }
+
+        fn installed_mib(&mut self) -> Result<u64> {
+            Ok(65_536)
         }
     }
 

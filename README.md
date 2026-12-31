@@ -112,9 +112,10 @@ journalctl -u desk-gate   # every change, and why
   daemon crashes or hangs, the clients are blocked within a minute.
 - **Work in flight gets to finish.** When the gate shuts, a connection already open has two
   minutes (`drain_seconds`) before it is cut.
-- **Two safety rules come before everything**, `allow` included. Clients are blocked when less
-  than 8 GiB of memory is available, until there is 10 GiB again; on a machine with 16 GB you
-  will probably want that lower, in the app's settings or with
+- **Two safety rules come before everything**, `allow` included. Clients are blocked when
+  available memory falls below a floor, until there is 2 GiB more than that again. The floor is a
+  sixth of the installed memory, from 2 to 8 GiB (3 GiB on a machine with 16 GB), unless you
+  set your own in the app's settings or with
   `desk-gate config set min_mem_available_mib 4096`. The other, if you switch it on, is a
   pause after an AMD GPU has reset.
 
