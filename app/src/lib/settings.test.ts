@@ -1,10 +1,12 @@
 import { expect, test } from "vitest";
 import fixture from "../../fixtures/settings.json" with { type: "json" };
 import type { SettingsAnswer } from "./protocol.ts";
+import { PORT_CANDIDATES, SETTINGS } from "./scenes.ts";
 import {
   clientsIn,
   NUMBER_NAMES,
   numberSays,
+  suggestedPorts,
   typedClient,
   typedNumber,
   typedPort,
@@ -58,4 +60,15 @@ test("a number is said with its unit", () => {
   expect(numberSays("idle_minutes", 1)).toBe("1 minute");
   expect(numberSays("min_mem_available_mib", 8192)).toBe("8192 MiB");
   expect(numberSays("min_mem_available_mib", 0)).toBe("off");
+});
+
+test("a port in use is offered with its usual services, unless it is gated already", () => {
+  expect(suggestedPorts(SETTINGS, PORT_CANDIDATES)).toEqual([
+    { list: "ports", value: "8080", says: "Usual for llama-swap, LocalAI or llama.cpp" },
+    { list: "ports", value: "8188", says: "Usual for ComfyUI" },
+  ]);
+  expect(
+    suggestedPorts({ ...SETTINGS, ports: ["8080", "8188", "11434"] }, PORT_CANDIDATES),
+  ).toEqual([]);
+  expect(suggestedPorts(SETTINGS, [])).toEqual([]);
 });

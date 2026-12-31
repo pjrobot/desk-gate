@@ -93,6 +93,13 @@ export interface SettingsAnswer {
   settings: DaemonSettings | null;
 }
 
+/** A port something is listening on here, and the known services whose usual port it is. */
+export interface PortCandidate {
+  port: number;
+  /** Never empty. */
+  services: string[];
+}
+
 export interface AppInfo {
   version: string;
   socket: string;

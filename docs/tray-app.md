@@ -45,7 +45,9 @@ starts at login only once you turn the setting on.
 **Changing the settings.** "Who is gated" adds a client, by a machine's address or the name of
 a user on this one, and takes one out. Settings has the gated ports, how long counts as idle,
 how long open connections get to finish, the memory to keep free and the wait after a GPU
-reset. A change works at once, with no restart and no password, and is written into
+reset. The gated ports page also offers the ports in use on this machine that a known service
+usually has, such as 8188 for ComfyUI. It goes by the number alone and other programs use some
+of the same ones, so nothing is gated until you add it. A change works at once, with no restart and no password, and is written into
 `desk-gate.toml`, as `desk-gate config` does it. The daemon takes one from whoever may
 override.
 

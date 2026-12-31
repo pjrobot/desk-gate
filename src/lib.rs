@@ -22,6 +22,7 @@ pub mod memory;
 pub mod platform;
 pub mod protocol;
 pub mod ruleset;
+pub mod services;
 pub mod session;
 pub mod settings;
 pub mod state;

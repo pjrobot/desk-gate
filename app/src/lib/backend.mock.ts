@@ -14,7 +14,15 @@ import type {
   SettingsAnswer,
   SettingsChange,
 } from "./protocol.ts";
-import { GATES, NOW, SCENE_NAMES, type SceneName, SETTINGS, scene } from "./scenes.ts";
+import {
+  GATES,
+  NOW,
+  PORT_CANDIDATES,
+  SCENE_NAMES,
+  type SceneName,
+  SETTINGS,
+  scene,
+} from "./scenes.ts";
 
 const params = new URLSearchParams(globalThis.location?.search ?? "");
 const theme = params.get("theme");
@@ -81,6 +89,7 @@ async function changeSettings(change: SettingsChange): Promise<SettingsAnswer> {
 export const mock: Backend = {
   settings: async () => ({ error: null, settings }),
   changeSettings,
+  portCandidates: async () => PORT_CANDIDATES,
   appState: async () => state,
   act,
   appInfo: async () => ({ version: "0.0.0-mock", socket: "/run/desk-gate/desk-gate.sock" }),

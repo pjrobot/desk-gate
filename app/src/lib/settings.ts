@@ -1,6 +1,6 @@
 /** The daemon's settings in words, and what someone types about them read. Pure. */
 import { isAddress } from "./describe.ts";
-import type { DaemonSettings, List, NumberName } from "./protocol.ts";
+import type { DaemonSettings, List, NumberName, PortCandidate } from "./protocol.ts";
 
 /** One line of a list the person can change. */
 export interface Listed {
@@ -15,6 +15,31 @@ export function clientsIn(settings: DaemonSettings): Listed[] {
 
 export function listed(settings: DaemonSettings, list: List): Listed[] {
   return settings[list].map((value) => ({ list, value }));
+}
+
+/** An entry the person may want, and why it is offered. */
+export interface Suggestion extends Listed {
+  says: string;
+}
+
+/** The ports worth offering: those not gated yet. */
+export function suggestedPorts(
+  settings: DaemonSettings,
+  candidates: PortCandidate[],
+): Suggestion[] {
+  return candidates
+    .map(({ port, services }) => ({
+      list: "ports" as const,
+      value: String(port),
+      // From the port alone, so it is not said to be that service.
+      says: `Usual for ${eitherOf(services)}`,
+    }))
+    .filter(({ value }) => !settings.ports.includes(value));
+}
+
+function eitherOf(names: string[]): string {
+  const last = names.at(-1) ?? "";
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${last}` : last;
 }
 
 export type Typed = { list: List; value: string } | { error: string };
