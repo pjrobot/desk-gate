@@ -3,6 +3,12 @@
 The release candidates' notes are on the
 [releases page](https://github.com/pjrobot/desk-gate/releases).
 
+## 0.2.4 (unreleased)
+
+- The tray app's gated ports page offers the ports in use on the machine that Ollama, llama.cpp,
+  llama-swap, LocalAI, LM Studio, KoboldCpp, TabbyAPI, ComfyUI, vLLM or SGLang usually has, each
+  with a button that adds it.
+
 ## 0.2.3 (2026-12-31)
 
 - **The memory floor follows the machine's memory unless you set one.** It is a quarter of the

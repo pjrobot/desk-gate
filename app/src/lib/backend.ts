@@ -13,6 +13,7 @@ import type {
   AppInfo,
   AppState,
   Outcome,
+  PortCandidate,
   SettingsAnswer,
   SettingsChange,
 } from "./protocol.ts";
@@ -29,6 +30,8 @@ export interface Backend {
   settings(): Promise<SettingsAnswer>;
   /** Changes one of them. A refusal comes back as `error`. */
   changeSettings(change: SettingsChange): Promise<SettingsAnswer>;
+  /** The ports known services seem to be listening on, gated or not. */
+  portCandidates(): Promise<PortCandidate[]>;
   /** Called with every change the shell sees. */
   onChange(handler: (state: AppState) => void): Promise<Unlisten>;
   /** Called when an override asked for from the tray's menu was not carried out. */
@@ -46,6 +49,7 @@ const shell: Backend = {
   appInfo: () => invoke<AppInfo>("app_info"),
   settings: () => invoke<SettingsAnswer>("settings"),
   changeSettings: (change) => invoke<SettingsAnswer>("change_settings", { change }),
+  portCandidates: () => invoke<PortCandidate[]>("port_candidates"),
   onChange: (handler) => listen<AppState>("gate-changed", (event) => handler(event.payload)),
   onActionFailed: (handler) => listen<string>("action-failed", (event) => handler(event.payload)),
   startsAtLogin: () => invoke<boolean>("starts_at_login"),

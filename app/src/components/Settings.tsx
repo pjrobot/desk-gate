@@ -1,16 +1,19 @@
 import { useId } from "react";
-import type { DaemonSettings } from "@/lib/protocol.ts";
-import { listed, NUMBER_NAMES, typedPort } from "@/lib/settings.ts";
+import type { DaemonSettings, PortCandidate } from "@/lib/protocol.ts";
+import { listed, NUMBER_NAMES, suggestedPorts, typedPort } from "@/lib/settings.ts";
 import { EditableList, type OnChange } from "./EditableList.tsx";
 import { NumberSetting } from "./NumberSetting.tsx";
 
 /** The ports the gate shuts, which are the same for every client. */
 export function Ports({
   settings,
+  candidates,
   busy,
   onChange,
 }: {
   settings: DaemonSettings;
+  /** The ports known services seem to be listening on. */
+  candidates: PortCandidate[];
   busy: boolean;
   onChange: OnChange;
 }) {
@@ -22,6 +25,7 @@ export function Ports({
       entries={listed(settings, "ports")}
       busy={busy}
       read={typedPort}
+      suggestions={suggestedPorts(settings, candidates)}
       onChange={onChange}
     />
   );

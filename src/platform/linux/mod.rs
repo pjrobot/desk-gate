@@ -3,6 +3,7 @@
 
 pub mod idle;
 pub mod journal;
+pub mod listeners;
 pub mod logind;
 pub mod nft;
 pub mod notify;

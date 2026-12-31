@@ -1,16 +1,19 @@
 //! The gated clients' open connections, read from the system's TCP table
-//! (`GetExtendedTcpTable`), for [`Enforcer::connections`].
+//! (`GetExtendedTcpTable`), for [`Enforcer::connections`], and the ports
+//! something is listening on.
 //!
 //! The table comes back as bytes and is read as bytes here, field by field,
 //! so the only unsafe step is the call that fills the buffer.
 //!
 //! [`Enforcer::connections`]: crate::platform::Enforcer::connections
 
+use std::collections::BTreeSet;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 use windows_sys::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
 use windows_sys::Win32::NetworkManagement::IpHelper::{
-    GetExtendedTcpTable, TCP_TABLE_OWNER_PID_CONNECTIONS,
+    GetExtendedTcpTable, TCP_TABLE_CLASS, TCP_TABLE_OWNER_PID_CONNECTIONS,
+    TCP_TABLE_OWNER_PID_LISTENER,
 };
 use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
 
@@ -82,9 +85,10 @@ fn gated(gate: &Gate, connection: Connection) -> bool {
     }
 }
 
-/// The TCP table for one address family, as the bytes the system wrote.
+/// The TCP table for one address family, with the rows `class` asks for, as
+/// the bytes the system wrote.
 #[allow(unsafe_code)]
-fn table(family: u16) -> Result<Vec<u8>> {
+fn table(family: u16, class: TCP_TABLE_CLASS) -> Result<Vec<u8>> {
     // The table can grow between the call that sizes it and the one that
     // reads it, so ask a few times.
     let mut size: u32 = 0;
@@ -102,7 +106,7 @@ fn table(family: u16) -> Result<Vec<u8>> {
                 &mut size,
                 0,
                 u32::from(family),
-                TCP_TABLE_OWNER_PID_CONNECTIONS,
+                class,
                 0,
             )
         };
@@ -128,15 +132,29 @@ fn table(family: u16) -> Result<Vec<u8>> {
 pub fn count(gate: &Gate) -> Result<usize> {
     let mut connections = Vec::new();
     if !gate.v4.is_empty() {
-        connections.extend(rows_v4(&table(AF_INET)?));
+        connections.extend(rows_v4(&table(AF_INET, TCP_TABLE_OWNER_PID_CONNECTIONS)?));
     }
     if !gate.v4.is_empty() || !gate.v6.is_empty() {
-        connections.extend(rows_v6(&table(AF_INET6)?));
+        connections.extend(rows_v6(&table(AF_INET6, TCP_TABLE_OWNER_PID_CONNECTIONS)?));
     }
     Ok(connections
         .into_iter()
         .filter(|connection| gated(gate, *connection))
         .count())
+}
+
+/// The TCP ports something is listening on. A listener's row is laid out as a
+/// connection's, with nothing at the far end.
+pub fn listening_ports() -> Result<BTreeSet<u16>> {
+    let v4 = rows_v4(&table(AF_INET, TCP_TABLE_OWNER_PID_LISTENER)?);
+    let v6 = rows_v6(&table(AF_INET6, TCP_TABLE_OWNER_PID_LISTENER)?);
+    Ok(v4
+        .into_iter()
+        .chain(v6)
+        .map(|row| match row {
+            Connection::V4(port, _) | Connection::V6(port, _) => port,
+        })
+        .collect())
 }
 
 #[cfg(test)]
@@ -249,5 +267,15 @@ mod tests {
         // Both ends are on this machine, and each row is one end; only the
         // listener's end has the gated port as its local port.
         assert_eq!(count(&gate), Ok(1));
+    }
+
+    #[test]
+    fn this_machines_listeners_can_be_read() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let v4 = listener.local_addr().unwrap().port();
+        assert!(listening_ports().unwrap().contains(&v4));
+        let listener = std::net::TcpListener::bind("[::1]:0").unwrap();
+        let v6 = listener.local_addr().unwrap().port();
+        assert!(listening_ports().unwrap().contains(&v6));
     }
 }

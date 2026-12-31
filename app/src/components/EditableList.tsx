@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import type { SettingsChange } from "@/lib/protocol.ts";
-import type { Listed, Typed } from "@/lib/settings.ts";
+import type { Listed, Suggestion, Typed } from "@/lib/settings.ts";
 import { Button } from "./Button.tsx";
 
 /** Makes a change and says why it was not made, or null. */
@@ -19,6 +19,7 @@ export function EditableList({
   read,
   before,
   after,
+  suggestions = [],
   onChange,
 }: {
   /** What the field is for. */
@@ -31,6 +32,8 @@ export function EditableList({
   read: (text: string) => Typed;
   before?: (entry: Listed) => ReactNode;
   after?: (entry: Listed) => ReactNode;
+  /** Offered under the list, each with a button that adds it. */
+  suggestions?: Suggestion[];
   onChange: OnChange;
 }) {
   const [text, setText] = useState("");
@@ -38,6 +41,7 @@ export function EditableList({
   const field = useRef<HTMLInputElement>(null);
   const id = useId();
   const noteId = useId();
+  const suggestionsId = useId();
 
   const add = async (event: FormEvent) => {
     event.preventDefault();
@@ -51,11 +55,12 @@ export function EditableList({
     setProblem(error);
     if (error === null) setText("");
   };
-  const remove = async ({ list, value }: Listed, button: HTMLElement) => {
+  /** For a button of an entry's own, which goes when the change is made. */
+  const change = async (what: "add" | "remove", { list, value }: Listed, button: HTMLElement) => {
     if (busy) return;
     setProblem(null);
-    setProblem(await onChange({ change: "remove", list, value }));
-    // Its button goes with an entry: on to what is always there.
+    setProblem(await onChange({ change: what, list, value }));
+    // On to what is always there.
     requestAnimationFrame(() => button.isConnected || field.current?.focus());
   };
 
@@ -112,7 +117,7 @@ export function EditableList({
                 title={`Remove ${entry.value}`}
                 // Not `disabled`, which would drop the focus while the daemon makes the change.
                 aria-disabled={busy}
-                onClick={(event) => remove(entry, event.currentTarget)}
+                onClick={(event) => change("remove", entry, event.currentTarget)}
               >
                 <svg
                   viewBox="0 0 7 7"
@@ -127,6 +132,32 @@ export function EditableList({
             </li>
           ))}
         </ul>
+      )}
+      {suggestions.length > 0 && (
+        <section aria-labelledby={suggestionsId} className="flex flex-col gap-1">
+          <h2 id={suggestionsId} className="text-sm text-muted">
+            In use on this machine
+          </h2>
+          <ul className="border-t border-border">
+            {suggestions.map((entry) => (
+              <li
+                key={`${entry.list} ${entry.value}`}
+                className="flex min-h-10 items-center gap-3 border-t border-border py-1 text-sm text-fg first:border-t-0"
+              >
+                <span className="shrink-0">{entry.value}</span>
+                <span className="min-w-0 flex-1 break-words text-xs text-muted">{entry.says}</span>
+                <Button
+                  className="w-16"
+                  aria-label={`Add ${entry.value}`}
+                  aria-disabled={busy}
+                  onClick={(event) => change("add", entry, event.currentTarget)}
+                >
+                  Add
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </>
   );

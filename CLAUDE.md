@@ -103,7 +103,8 @@ Use it to check a desktop or distribution before claiming it in the README or in
   the time to allow or block and the reason. `src/daemon.rs` is one tick of the loop around it,
   generic over the backends and tested against fakes. `src/control.rs` is who may ask the
   daemon for what. `src/settings.rs` reads `desk-gate.toml` and writes changes into it.
-  `src/ruleset.rs` renders the nftables text. `src/state.rs`, `src/protocol.rs` and `src/config.rs` are the formats.
+  `src/ruleset.rs` renders the nftables text. `src/services.rs` is the known services and their
+  usual ports, which the tray app offers. `src/state.rs`, `src/protocol.rs` and `src/config.rs` are the formats.
 - **What touches the machine is behind the traits in `src/platform/mod.rs`**: `Enforcer`,
   `SessionProbe`, `IdleSource`, `MemoryProbe`, `GpuFaultProbe`. `src/platform/linux/` holds
   Linux's implementations and `src/platform/windows/` Windows's. Another operating system is

@@ -4,6 +4,7 @@
 //! or logind. Each operating system implements them once: Linux in full, and
 //! Windows as far as its module says.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::time::Duration;
 
@@ -40,6 +41,19 @@ impl From<std::io::Error> for BackendError {
 }
 
 pub type Result<T> = std::result::Result<T, BackendError>;
+
+/// The TCP ports something on this machine is listening on. It needs no
+/// privileges, so a client of the daemon can ask for itself.
+pub fn listening_ports() -> Result<BTreeSet<u16>> {
+    #[cfg(target_os = "linux")]
+    return linux::listeners::ports();
+    #[cfg(windows)]
+    return windows::tcp::listening_ports();
+    #[cfg(not(any(target_os = "linux", windows)))]
+    Err(BackendError::new(
+        "can't tell which ports are in use on this system",
+    ))
+}
 
 /// The firewall half: keeps the gated clients out, or lets them in.
 ///

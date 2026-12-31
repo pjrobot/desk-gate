@@ -97,6 +97,12 @@ try {
     await open("scene=in_use");
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Gated ports" }).click();
+    // The ports in use here that are not gated yet: one is added, and is offered no more.
+    await page.getByRole("button", { name: "Add 8188" }).waitFor();
+    await save("suggested-ports");
+    await page.getByRole("button", { name: "Add 8188" }).click();
+    await page.getByRole("button", { name: "Remove 8188" }).waitFor();
+    await page.getByRole("button", { name: "Add 8188" }).waitFor({ state: "detached" });
     await page.getByRole("textbox", { name: "Gate another port" }).fill("8080");
     await page.keyboard.press("Enter");
     await page.getByRole("button", { name: "Remove 8080" }).waitFor();

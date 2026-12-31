@@ -8,7 +8,13 @@ import { Ports, Settings } from "@/components/Settings.tsx";
 import { StatusCard } from "@/components/StatusCard.tsx";
 import { backend, type Unlisten } from "@/lib/backend.ts";
 import { describe, describeChange } from "@/lib/describe.ts";
-import type { Action, AppState, DaemonSettings, SettingsChange } from "@/lib/protocol.ts";
+import type {
+  Action,
+  AppState,
+  DaemonSettings,
+  PortCandidate,
+  SettingsChange,
+} from "@/lib/protocol.ts";
 
 /** How often the wording of times is brought up to date. It changes by the minute. */
 const TICK_MS = 5000;
@@ -30,6 +36,7 @@ export function App() {
   const [version, setVersion] = useState("");
   const [startsAtLogin, setStartsAtLogin] = useState<boolean | null>(null);
   const [settings, setSettings] = useState<DaemonSettings | null>(null);
+  const [candidates, setCandidates] = useState<PortCandidate[]>([]);
   const [changing, setChanging] = useState(false);
 
   const [page, setPage] = useState<keyof typeof TITLE | null>(null);
@@ -135,6 +142,18 @@ export function App() {
       live = false;
     };
   }, [wanted, open, clients]);
+  // Looked for each time the ports are opened: a service may have been started since.
+  useEffect(() => {
+    if (open !== "ports") return;
+    let live = true;
+    backend.portCandidates().then(
+      (found) => live && setCandidates(found),
+      () => live && setCandidates([]),
+    );
+    return () => {
+      live = false;
+    };
+  }, [open]);
   const show = (next: keyof typeof TITLE, row: HTMLElement) => {
     cameFrom.current = row;
     setPage(next);
@@ -194,7 +213,12 @@ export function App() {
             />
           )}
           {open === "ports" && settings && (
-            <Ports settings={settings} busy={changing} onChange={changeSettings} />
+            <Ports
+              settings={settings}
+              candidates={candidates}
+              busy={changing}
+              onChange={changeSettings}
+            />
           )}
         </Page>
       )}

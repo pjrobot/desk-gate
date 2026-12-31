@@ -26,7 +26,9 @@ use std::sync::Arc;
 
 use desk_gate::clock::{self, SystemZone};
 use desk_gate::decide::Mode;
+use desk_gate::platform;
 use desk_gate::protocol::Request;
+use desk_gate::services::{self, Candidate};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
@@ -150,6 +152,15 @@ fn change_settings(app: AppHandle, change: settings::Change) -> settings::Answer
     answer
 }
 
+/// The ports a known service seems to be listening on, for the window to
+/// offer. The app looks for itself: it takes no privileges, and the daemon
+/// need not know. Only a hint, so not being able to look is no failure to
+/// show.
+#[tauri::command(async)]
+fn port_candidates() -> Vec<Candidate> {
+    services::candidates(&platform::listening_ports().unwrap_or_default())
+}
+
 #[tauri::command]
 fn app_info() -> AppInfo {
     AppInfo {
@@ -197,6 +208,7 @@ pub fn run() {
             act,
             settings,
             change_settings,
+            port_candidates,
             app_info,
             starts_at_login,
             set_starts_at_login
