@@ -3,7 +3,7 @@
 The release candidates' notes are on the
 [releases page](https://github.com/pjrobot/desk-gate/releases).
 
-## 0.2.3 (unreleased)
+## 0.2.3 (2026-12-31)
 
 - **The memory floor follows the machine's memory unless you set one.** It is a quarter of the
   installed memory, from 2 to 8 GiB: 4 GiB on a machine with 16 GB, and still 8 GiB with 32 GB
