@@ -96,10 +96,8 @@ jobs:
       - name: Check that the image's Node is the pinned one
         run: test "$(node --version)" = "v$(cat app/.node-version)"
 
-      - name: Enable the pinned pnpm
-        run: |
-          npm install --global corepack@0.37.0
-          corepack enable
+      - name: Install the pinned pnpm
+        run: npm install --global --force "$(node -p "require('./app/package.json').packageManager.split('+')[0]")"
 
       - name: Lint (app)
         run: mise-tasks/lint-app
