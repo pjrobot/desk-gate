@@ -20,6 +20,7 @@ overrides. It is released with desk-gate, under the same version. `docs/tray-app
 mise run lint         # shellcheck, cargo fmt --check, cargo clippy with warnings as errors
 mise run test         # cargo test: unit, CLI and install tests
 mise run check        # both
+mise run lint-windows # clippy on the Windows code, from Linux (needs the Windows target)
 mise run test-netns   # the daemon against real nftables, in a namespace (see below)
 mise run test-vm ubuntu  # a package on a real desktop, in a virtual machine (see below)
 mise run deny         # cargo-deny: advisories, licences, bans, sources (needs cargo-deny)
@@ -40,12 +41,12 @@ The tasks are plain POSIX `sh` scripts in `mise-tasks/`. CI runs them directly, 
 anyone without mise (`mise-tasks/check`).
 
 Locally you need shellcheck on `PATH`, and rustup: `rust-toolchain.toml` pins the
-toolchain, and rustup fetches it on first use. `deny`, `test-static` and `dist` need more
-(cargo-deny; `rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl`; nfpm) and
+toolchain, and rustup fetches it on first use. `deny`, `test-static`, `dist` and `lint-windows` need more
+(cargo-deny; `rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-pc-windows-msvc`; nfpm) and
 are not part of `check`: CI runs them on every change, so a machine without them still
 finds out. CI installs pinned versions of everything with `scripts/install-ci-tools.sh`
 (shellcheck, TruffleHog, cargo-deny, nfpm) and `scripts/install-rust.sh` (rustup, the pinned
-toolchain, the musl targets). The Forgejo workflow (`.forgejo/`) and the GitHub mirror's
+toolchain, the musl and Windows targets). The Forgejo workflow (`.forgejo/`) and the GitHub mirror's
 (`.github/`) both run them, and the steps of the two jobs they share (`check`, `app`) must
 stay the same. Only the checkout action differs there: each forge has its own
 (`data.forgejo.org/actions/checkout`, `actions/checkout`), versioned separately. The mirror's
@@ -217,7 +218,10 @@ with or without administrator rights). `src/cli/windows.rs` puts them together: 
   parsing out of those functions (`tcp.rs` reads the table as bytes in safe code).
 - **`std::os::windows` is not used.** Handles are `Handle` in `platform/windows/mod.rs`, and
   strings go through `wide`. Keeping to `windows-sys` alone is also what lets the Windows
-  modules be type-checked on Linux, where there is no Windows `std`.
+  modules be type-checked on Linux without a Windows `std`.
+- **Run `mise run lint-windows` after any change Windows compiles**, and
+  `mise-tasks/lint-windows app/src-tauri` for the app's shell (it needs `app/dist`, and `llvm-rc` from LLVM). It finds
+  on Linux what the compiler and clippy would find in the mirror's CI. It runs no tests.
 
 ## The tray app's layout
 

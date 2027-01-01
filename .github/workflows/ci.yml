@@ -5,6 +5,8 @@ name: CI
 # two jobs they share (`check`, `app`) doing the same thing. `windows`
 # and `tray` are here only: Forgejo's runners are Linux, and the packages are
 # checked in containers, which its jobs already are.
+# The jobs don't wait for each other, because Forgejo's pull requests wait for the
+# slowest of them.
 # Every branch, as Forgejo's `github` job waits for the run on a pull request's commit.
 on:
   push:
@@ -42,6 +44,9 @@ jobs:
 
       - name: Lint
         run: mise-tasks/lint
+
+      - name: Lint the Windows code
+        run: mise-tasks/lint-windows
 
       - name: Test
         run: mise-tasks/test
@@ -85,7 +90,6 @@ jobs:
   # Its shell links against WebKitGTK, so the job runs in a pinned Debian
   # image and installs that distribution's development packages.
   app:
-    needs: check
     runs-on: ubuntu-latest
     container:
       image: node:26.15.1-bookworm
@@ -118,6 +122,9 @@ jobs:
       - name: Lint (app shell)
         run: mise-tasks/lint-app-shell
 
+      - name: Lint the app shell's Windows code
+        run: mise-tasks/lint-windows app/src-tauri
+
       - name: Test (app shell)
         run: mise-tasks/test-app-shell
 
@@ -136,5 +143,4 @@ jobs:
 
   # The tray app's Linux packages: see tray.yml, which the release calls too.
   tray:
-    needs: app
     uses: ./.github/workflows/tray.yml

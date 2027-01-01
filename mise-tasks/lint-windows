@@ -1,0 +1,15 @@
+#!/bin/sh
+#MISE description="clippy on the Windows code, from Linux (needs the Windows target)"
+# Usage: mise-tasks/lint-windows [CRATE-DIRECTORY]   (default: desk-gate itself)
+#
+# Compiles for Windows without linking, so it needs no Windows and no Windows
+# SDK. It finds what the compiler and clippy find; the tests still run only on
+# the GitHub mirror. CI runs this file directly, as it does the others.
+set -eu
+cd "$(dirname "$0")/../${1:-.}"
+target=x86_64-pc-windows-msvc
+if ! [ -d "$(rustc --print sysroot)/lib/rustlib/$target" ]; then
+    echo "lint-windows: run this first: rustup target add $target" >&2
+    exit 1
+fi
+cargo clippy --locked --all-targets --target "$target" -- -D warnings

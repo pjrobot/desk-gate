@@ -51,6 +51,9 @@ jobs:
       - name: Lint
         run: mise-tasks/lint
 
+      - name: Lint the Windows code
+        run: mise-tasks/lint-windows
+
       - name: Test
         run: mise-tasks/test
 
@@ -108,6 +111,9 @@ jobs:
 
       - name: Lint (app shell)
         run: mise-tasks/lint-app-shell
+
+      - name: Lint the app shell's Windows code
+        run: mise-tasks/lint-windows app/src-tauri
 
       - name: Test (app shell)
         run: mise-tasks/test-app-shell
