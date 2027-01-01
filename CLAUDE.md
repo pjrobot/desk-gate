@@ -220,7 +220,7 @@ with or without administrator rights). `src/cli/windows.rs` puts them together: 
   strings go through `wide`. Keeping to `windows-sys` alone is also what lets the Windows
   modules be type-checked on Linux without a Windows `std`.
 - **Run `mise run lint-windows` after any change Windows compiles**, and
-  `mise-tasks/lint-windows app/src-tauri` for the app's shell (it needs `app/dist`). It finds
+  `mise-tasks/lint-windows app/src-tauri` for the app's shell (it needs `app/dist`, and `llvm-rc` from LLVM). It finds
   on Linux what the compiler and clippy would find in the mirror's CI. It runs no tests.
 
 ## The tray app's layout
