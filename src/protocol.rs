@@ -3,6 +3,8 @@
 //! One Unix socket, one JSON object per line each way. The daemon identifies
 //! the peer itself (`SO_PEERCRED`); nothing in a request says who is asking.
 
+use std::net::IpAddr;
+
 use serde::{Deserialize, Serialize};
 
 use crate::decide::{Mode, Override};
@@ -32,6 +34,8 @@ pub enum Request {
     Idle { idle: bool },
     /// The settings a person can change.
     Settings,
+    /// Whom the gate has refused lately.
+    Refusals,
     /// Gate one more client, or one more port. This and the two below are for
     /// whoever may override: the user at the desk, or root.
     Add { list: List, value: String },
@@ -149,6 +153,9 @@ pub struct Response {
     /// Answer to `settings`, and to each change that was made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<Settings>,
+    /// Answer to `refusals`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusals: Option<Refusals>,
     /// Answer to `hello` and to `idle`: how long without input counts as
     /// idle. An agent that watches for another length should start over.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -182,6 +189,36 @@ impl Response {
             ..Self::default()
         }
     }
+}
+
+/// Whom the gate has refused, as far back as it counts: a day at most, and
+/// not past the last time the firewall table was loaded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Refusals {
+    /// Epoch seconds from which every refusal is in here.
+    pub since: u64,
+    pub refused: Vec<Refused>,
+}
+
+/// One client at one port.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Refused {
+    #[serde(flatten)]
+    pub client: Client,
+    pub port: u16,
+    /// How many connections. One request can be several: many programs try
+    /// again by themselves.
+    pub times: u64,
+    /// Epoch seconds of the last one.
+    pub last: u64,
+}
+
+/// `"address": "192.0.2.10"` or `"uid": 947`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Client {
+    Address(IpAddr),
+    Uid(u32),
 }
 
 /// The daemon's verdict, as `status` shows it.
@@ -268,6 +305,32 @@ mod tests {
                 seconds: None
             }
         );
+    }
+
+    #[test]
+    fn a_refused_client_is_an_address_or_a_uid() {
+        let refused = |client| Refused {
+            client,
+            port: 11434,
+            times: 3,
+            last: 7,
+        };
+        for (client, text) in [
+            (
+                Client::Address("192.0.2.10".parse().unwrap()),
+                r#"{"address":"192.0.2.10","port":11434,"times":3,"last":7}"#,
+            ),
+            (
+                Client::Uid(947),
+                r#"{"uid":947,"port":11434,"times":3,"last":7}"#,
+            ),
+        ] {
+            assert_eq!(serde_json::to_string(&refused(client)).unwrap(), text);
+            assert_eq!(
+                serde_json::from_str::<Refused>(text).unwrap(),
+                refused(client)
+            );
+        }
     }
 
     #[test]

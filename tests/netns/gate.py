@@ -3,7 +3,7 @@
 user + network namespace; see there for what it needs.
 
 It checks what unit tests can't: that nft accepts the ruleset, that the rules
-refuse and reset the right connections and nobody else's, that the gate shuts
+refuse, count and reset the right connections and nobody else's, that the gate shuts
 by itself when the daemon is killed, that SOCK_DESTROY cuts connections at the
 drain deadline, that ports published for a container are gated too, that the daemon tells peers apart by uid, that it tells
 systemd it is ready only once the table is loaded, and that a stop arriving in
@@ -359,6 +359,16 @@ class Gate:
             return f.read()
 
 
+def refusals(gate):
+    """{(client, port): (times, seconds since the last)} as the daemon tells
+    a user who is nobody to it."""
+    time.sleep(1.1)  # a reading is good for a second
+    answer = ask_as(OTHER_UID, gate.run, {"cmd": "refusals"})
+    now = time.time()
+    return {(one.get("address", one.get("uid")), one["port"]): (one["times"], now - one["last"])
+            for one in answer.get("refusals", {"refused": []})["refused"]}
+
+
 def main():
     binary = sys.argv[1]
     sh("ip", "link", "set", "lo", "up")
@@ -425,6 +435,9 @@ def main():
     answer = ask_as(0, gate.run, {"cmd": "override", "mode": "allow"})
     check("root may override", answer["ok"] is True, str(answer))
 
+    counted = refusals(gate)
+    check("nobody is counted as refused while the gate has been open", counted == {}, str(counted))
+
     print("# a block: refused at once, cut after the drain")
     gate.memory(False)
     check("low memory blocks despite the allow override", gate.wait_state("blocked "), gate.state())
@@ -434,6 +447,12 @@ def main():
     check("blocked: a new connection from the gated IPv6 address is refused", refused(connect(V6, "::1")))
     check("blocked: a new connection from the gated user is refused", user_connect(GATED_UID)[1] == "ConnectionRefusedError")
     check("draining: the established IPv4 connection still works", alive(c4, s4) and alive(s4, c4))
+    refused(connect(V4, "127.0.0.1"))
+    connect("127.0.0.1", "127.0.0.1")
+    counted = refusals(gate)
+    check("each refusal is counted, by client and port, and nobody else is",
+          {client: times for client, (times, _) in counted.items()} == {(V4, PORT): 2, (V6, PORT): 1, (GATED_UID, PORT): 1}, str(counted))
+    check("and dated", all(-1 <= ago <= 5 for _, ago in counted.values()), str(counted))
     check("draining: the established IPv6 connection still works", alive(c6, s6) and alive(s6, c6))
     check("draining: the gated user's established connection still works", user_says(cu, "peek") == "alive")
     time.sleep(max(0, blocked_at + DRAIN + POLL + 1.5 - time.monotonic()))
@@ -493,6 +512,27 @@ def main():
     listed = subprocess.run([NFT, "list", "table", "inet", "desk_gate"], capture_output=True, text=True)
     check("the daemon reloads the table", listed.returncode == 0 and "reloading it blocked" in gate.log(), gate.log())
     check("and opens it again", "tcp timeout" in listed.stdout and isinstance(connect(V4, "127.0.0.1"), socket.socket), listed.stdout)
+
+    print("# the sets that count are full: refusing does not depend on them")
+    gate.memory(False)
+    check("blocked for that", gate.wait_state("blocked "), gate.state())
+    shown = sh(NFT, "list", "table", "inet", "desk_gate").stdout
+    sh(NFT, "-f", "-", input="delete table inet desk_gate\n" + shown.replace("size 65535", "size 1"))
+    refused(connect(V4, "127.0.0.1"))
+    far_port = socket.socket()
+    far_port.settimeout(3)
+    far_port.bind((V4, 0))
+    try:
+        far_port.connect(("127.0.0.1", MAPPED))
+        said = "connected"
+    except OSError as error:
+        said = type(error).__name__
+    check("a client there is no room to count is refused", said == "ConnectionRefusedError" and refused(connect(V4, "127.0.0.1")), said)
+    counted = refusals(gate)
+    check("and only the first was counted", {key for key in counted if key[0] == V4} == {(V4, PORT)}, str(counted))
+    check("the table is put back", gate.cli("load").returncode == 0)
+    gate.memory(True)
+    check("allowed after that again", gate.wait_state("allowed "), gate.state())
 
     print("# another client is gated while the daemon runs")
     sh("ip", "addr", "add", f"{LATER}/32", "dev", "lo")
@@ -557,6 +597,10 @@ def main():
     check("blocked: a gated user is refused at a mapped port", said == "ConnectionRefusedError", said)
     said = as_user(OTHER_UID, "connect", str(MAPPED), HOST4).stdout.readline().strip()
     check("blocked: another user is not", said == "connected", said)
+    counted = refusals(gate)
+    check("the refusals are counted at the port that was asked for",
+          {client: times for client, (times, _) in counted.items() if client[0] in (FAR4, FAR6, GATED_UID, STRANGER4)}
+          == {(FAR4, PORT): 1, (FAR6, PORT): 1, (FAR4, MAPPED): 1, (GATED_UID, MAPPED): 1}, str(counted))
     check("draining: the established connections still work", all(far.ask("echoes", name) for name in ("far4", "far6", "mapped")))
     time.sleep(max(0, blocked_at + DRAIN + POLL + 1.5 - time.monotonic()))
     check("after the drain they are cut", not any(far.ask("echoes", name) for name in ("far4", "far6", "mapped")))

@@ -13,6 +13,11 @@
       "says": "It listens for programs on this machine only, so no other machine can reach it."
     },
     {
+      "outcome": "note",
+      "port": 11434,
+      "says": "192.0.2.10 was refused 3 times, last at 18:08."
+    },
+    {
       "outcome": "fine",
       "port": 11434,
       "says": "Something is listening, and open to other machines."

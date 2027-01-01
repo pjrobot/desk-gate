@@ -23,6 +23,7 @@ use desk_gate::decide::Limits;
 #[cfg(target_os = "linux")]
 use desk_gate::platform::linux::own_uid;
 use desk_gate::platform::{Enforcer, GpuFaultProbe, MemoryProbe, Result, SessionProbe};
+use desk_gate::protocol::{Client, Refused};
 use desk_gate::ruleset::Gate;
 use desk_gate::server;
 use desk_gate::session::DeskSession;
@@ -48,6 +49,15 @@ impl Enforcer for Fake {
     }
     fn connections(&mut self) -> Result<usize> {
         Ok(0)
+    }
+    /// One client, three times, at the port no test changes.
+    fn refusals(&mut self) -> Result<Vec<Refused>> {
+        Ok(vec![Refused {
+            client: Client::Address("192.0.2.10".parse().unwrap()),
+            port: 11434,
+            times: 3,
+            last: now(),
+        }])
     }
 }
 
@@ -790,6 +800,11 @@ fn check_follows_a_request_as_far_as_it_gets() {
         assert!(output.status.success(), "{args:?}: {}", stderr(&output));
     };
     config(&["add", "ports", &port]);
+    let text = stdout(&desk.gate(&["check"]));
+    assert!(
+        text.contains("port 11434\n  note     192.0.2.10 was refused 3 times, last at "),
+        "{text}"
+    );
     config(&["remove", "ports", "11434"]);
 
     // Another machine is gated, and the service listens on loopback.

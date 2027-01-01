@@ -5,11 +5,15 @@ Start with `desk-gate status`, `journalctl -u desk-gate -e` and, for idle,
 
 - **A client can't reach the service, or gets no answer.** `desk-gate check`, or "Check the
   connection" in the tray app's settings, follows a request from this machine's side: is the
-  gate open, is anything listening, for other machines too, is a gated client connected, does
-  the service answer, and are Ollama's models on the GPU. It can't see another firewall, or the
+  gate open, whom did it refuse, is anything listening, for other machines too, is a gated
+  client connected, does the service answer, and are Ollama's models on the GPU. It can't see another firewall, or the
   way from the client to here. It asks the service for its front page, and Ollama for its list
   of loaded models; neither loads one. A container's port can show as not listened on when
-  Docker runs without its proxy (`userland-proxy` off).
+  Docker runs without its proxy (`userland-proxy` off). Refusals are counted on Linux only, by
+  connection, so a program that tries again by itself counts several times for one request. They
+  are kept for a day, and start again when the daemon does, and when the clients, the ports or
+  the drain time change. If a gated client tried while the gate was shut and isn't among them,
+  it never got here.
 - **`status` says `watcher not running`.** The daemon is not up; the clients are blocked as
   long as the table is loaded (`sudo nft list table inet desk_gate`). `systemctl status
   desk-gate` and the journal say why. A config error names the file, the line and the

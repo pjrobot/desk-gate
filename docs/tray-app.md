@@ -57,8 +57,8 @@ takes one from whoever may override.
 **Checking the connection.** For when a client can't reach a service, or gets no answer. The
 page, in Settings, does what `desk-gate check` does: for each gated port it says whether
 something is listening, for other machines too, which gated clients are connected and whether
-the service answers, and for Ollama whether the loaded models are on the GPU. To find out, it
-asks the services on the gated ports for a page. It changes nothing.
+the service answers, and for Ollama whether the loaded models are on the GPU. On Linux it also
+says whom the gate refused in the last day, how often and when. To find out, it asks the services on the gated ports for a page. It changes nothing.
 
 ![The window in the light theme](tray-app/window-light.png)
 ![The window in the dark theme](tray-app/window-dark.png)

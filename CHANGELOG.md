@@ -14,7 +14,8 @@ The release candidates' notes are on the
 - **`desk-gate check`, and "Check the connection" in the app's settings**, for when a client
   can't reach a service or gets no answer. For each gated port it says whether something is
   listening, for other machines too, which gated clients are connected, whether it answers, and
-  for Ollama whether the loaded models are on the GPU, with what to do about a problem.
+  for Ollama whether the loaded models are on the GPU, with what to do about a problem. On Linux
+  it also says whom the gate refused in the last day, how often and when.
 
 ## 0.2.3 (2026-12-31)
 
