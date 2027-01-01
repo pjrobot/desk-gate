@@ -468,32 +468,40 @@ fn ask(at: SocketAddr, path: &str, limit: usize) -> Answer {
     if stream.write_all(request.as_bytes()).is_err() {
         return Answer::NotHttp;
     }
-    let mut answer = Vec::new();
-    let mut buffer = [0; 4096];
-    let mut late = false;
-    while answer.len() < limit {
-        let left = deadline.saturating_duration_since(Instant::now());
-        // A timeout of zero is refused, and would mean none.
-        if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
-            late = true;
-            break;
-        }
-        match stream.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(read) => answer.extend_from_slice(&buffer[..read]),
-            Err(e) => {
-                late = matches!(
-                    e.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                );
-                break;
-            }
-        }
-    }
+    let (answer, late) = read_until(deadline, limit, |buffer, left| {
+        stream.set_read_timeout(Some(left))?;
+        stream.read(buffer)
+    });
     if answer.is_empty() && late {
         return Answer::Silent;
     }
     http(&answer).unwrap_or(Answer::NotHttp)
+}
+
+/// Reads up to `limit` bytes, and says whether the time ran out first.
+fn read_until(
+    deadline: Instant,
+    limit: usize,
+    mut read: impl FnMut(&mut [u8], Duration) -> std::io::Result<usize>,
+) -> (Vec<u8>, bool) {
+    use std::io::ErrorKind::{Interrupted, TimedOut, WouldBlock};
+    let mut answer = Vec::new();
+    let mut buffer = [0; 4096];
+    while answer.len() < limit {
+        let left = deadline.saturating_duration_since(Instant::now());
+        // A timeout of zero is refused, and would mean none.
+        if left.is_zero() {
+            return (answer, true);
+        }
+        match read(&mut buffer, left) {
+            Ok(0) => break,
+            Ok(read) => answer.extend_from_slice(&buffer[..read]),
+            // A signal, which says nothing about the service.
+            Err(e) if e.kind() == Interrupted => {}
+            Err(e) => return (answer, matches!(e.kind(), WouldBlock | TimedOut)),
+        }
+    }
+    (answer, false)
 }
 
 /// The status and body of an HTTP answer.
@@ -785,6 +793,34 @@ mod tests {
         let at = listener.local_addr().unwrap();
         std::thread::spawn(move || serve(listener.accept().unwrap().0));
         ask(at, "/", 4096)
+    }
+
+    #[test]
+    fn a_signal_does_not_end_an_answer() {
+        use std::io::{Error, ErrorKind};
+        let soon = || Instant::now() + PATIENCE;
+        let mut reads = vec![
+            Ok(0),
+            Ok(3),
+            Err(Error::from(ErrorKind::Interrupted)),
+            Ok(2),
+            Err(Error::from(ErrorKind::Interrupted)),
+        ];
+        let read = read_until(soon(), 4096, |_, _| reads.pop().unwrap());
+        assert_eq!(read, (vec![0; 5], false));
+        for (kind, late) in [
+            (ErrorKind::WouldBlock, true),
+            (ErrorKind::TimedOut, true),
+            (ErrorKind::ConnectionReset, false),
+        ] {
+            let read = read_until(soon(), 4096, |_, _| Err(Error::from(kind)));
+            assert_eq!(read, (Vec::new(), late));
+        }
+        // Interrupted without end, it still gives up in time.
+        let read = read_until(Instant::now() + Duration::from_millis(20), 4096, |_, _| {
+            Err(Error::from(ErrorKind::Interrupted))
+        });
+        assert_eq!(read, (Vec::new(), true));
     }
 
     #[test]
