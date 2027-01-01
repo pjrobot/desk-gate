@@ -50,4 +50,4 @@ panic = "abort"
 tauri-plugin-autostart = "2.7.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-ksni = { version = "0.3.9", default-features = false, features = ["blocking", "async-io"] }
+ksni = { version = "0.4.0", default-features = false, features = ["blocking", "zruntime"] }
