@@ -11,10 +11,11 @@
 //! in place, and writes the file only if that worked. Who may ask for a
 //! change is `control`'s business.
 
+use std::collections::BTreeMap;
 use std::net::IpAddr;
 use std::path::PathBuf;
 
-use toml_edit::{Array, DocumentMut, Item, RawString, Value as TomlValue};
+use toml_edit::{Array, DocumentMut, Item, Key, RawString, TableLike, Value as TomlValue};
 
 use crate::config::{self, Config, ConfigError};
 use crate::decide::Limits;
@@ -34,6 +35,8 @@ pub type Accounts = Box<dyn Fn(&[String]) -> (Vec<u32>, Vec<String>)>;
 pub enum Change {
     Add(List, String),
     Remove(List, String),
+    /// A client, and what to call it, if anything.
+    Label(List, String, Option<String>),
     Set(Number, Option<u64>),
 }
 
@@ -43,6 +46,9 @@ impl Change {
         match request {
             Request::Add { list, value } => Some(Self::Add(*list, value.clone())),
             Request::Remove { list, value } => Some(Self::Remove(*list, value.clone())),
+            Request::Label { list, value, label } => {
+                Some(Self::Label(*list, value.clone(), label.clone()))
+            }
             Request::Set { setting, value } => Some(Self::Set(*setting, *value)),
             _ => None,
         }
@@ -56,6 +62,8 @@ impl std::fmt::Display for Change {
             // Quoted and escaped: it is what the peer sent.
             Self::Add(list, value) => write!(f, "{value:?} added to {}", list.name()),
             Self::Remove(list, value) => write!(f, "{value:?} removed from {}", list.name()),
+            Self::Label(_, value, Some(label)) => write!(f, "{value:?} labelled {label:?}"),
+            Self::Label(_, value, None) => write!(f, "label of {value:?} removed"),
             Self::Set(number, Some(value)) => write!(f, "{} = {value}", number.name()),
             Self::Set(number, None) => write!(f, "{} back to the default", number.name()),
         }
@@ -199,6 +207,9 @@ impl Store {
         let edited = match change {
             Change::Add(list, value) => self.add(&text, &now, *list, value, desk)?,
             Change::Remove(list, value) => remove(&text, &now, *list, value)?,
+            Change::Label(list, value, label) => {
+                relabel(&text, &now, *list, value, label.as_deref())?
+            }
             Change::Set(number, value) => set(&text, &now, *number, *value, self.floor)?,
         };
         let Some(edited) = edited else {
@@ -304,6 +315,19 @@ impl Store {
         Ok(())
     }
 
+    /// The gated clients' labels, by their entry in the lists. One in the file
+    /// for somebody else is nobody's business.
+    fn labels(&self) -> BTreeMap<String, String> {
+        [List::Sources, List::Users]
+            .into_iter()
+            .flat_map(|list| entries(&self.config, list))
+            .filter_map(|client| {
+                let label = self.config.labels.get(self.config.label_key(&client)?)?;
+                Some((client, label.trim().to_string()))
+            })
+            .collect()
+    }
+
     /// The settings in force, as a person is shown them.
     pub fn view(&self) -> Settings {
         let defaults = Config::default();
@@ -317,6 +341,7 @@ impl Store {
             users: entries(&self.config, List::Users),
             gates_users: self.gates_users,
             ports: entries(&self.config, List::Ports),
+            labels: Some(self.labels()),
             idle_minutes: number(Number::IdleMinutes),
             drain_seconds: number(Number::DrainSeconds),
             min_mem_available_mib: number(Number::MinMemAvailableMib),
@@ -356,7 +381,100 @@ fn remove(text: &str, now: &Config, list: List, value: &str) -> Result<Option<St
     if list == List::Ports && now.ports.len() == 1 {
         return Err("the last port can't be removed".to_string());
     }
-    edit_list(text, now, list, |array| take(array, at)).map(Some)
+    let text = edit_list(text, now, list, |array| take(array, at))?;
+    // An address can be another machine's by the time it is added again, so
+    // the label goes too.
+    match now.label_key(value).filter(|_| list != List::Ports) {
+        Some(key) => edit_labels(&text, |labels| {
+            labels.remove(key);
+        }),
+        None => Ok(text),
+    }
+    .map(Some)
+}
+
+fn relabel(
+    text: &str,
+    now: &Config,
+    list: List,
+    client: &str,
+    label: Option<&str>,
+) -> Result<Option<String>, String> {
+    let gated = match list {
+        List::Sources => holds(now, address(client)?),
+        List::Users => now.users.iter().any(|user| user == client),
+        List::Ports => return Err("a port can't have a label".to_string()),
+    };
+    let held = now.label_key(client);
+    let Some(label) = label.map(str::trim) else {
+        return match held {
+            Some(key) => edit_labels(text, |labels| {
+                labels.remove(key);
+            })
+            .map(Some),
+            None => Ok(None),
+        };
+    };
+    if !gated {
+        return Err(format!("{client:?} is not gated, so it can't have a label"));
+    }
+    config::label_reads(label)?;
+    let Some(key) = held else {
+        return with_label(text, client, label).map(Some);
+    };
+    if now.labels[key] == label {
+        return Ok(None);
+    }
+    edit_labels(text, |labels| {
+        if let Some(held) = labels.get_mut(key).and_then(Item::as_value_mut) {
+            let around = held.decor().clone();
+            *held = TomlValue::from(label);
+            *held.decor_mut() = around;
+        }
+    })
+    .map(Some)
+}
+
+fn edit_labels(text: &str, edit: impl FnOnce(&mut dyn TableLike)) -> Result<String, String> {
+    let mut document = document(text)?;
+    if let Some(labels) = document.get_mut("labels").and_then(Item::as_table_like_mut) {
+        edit(labels);
+    }
+    Ok(document.to_string())
+}
+
+/// `text` with a label for a client that has none. The first one starts the
+/// `[labels]` section: where the example has it, or at the end, as everything
+/// after a section's heading is in that section.
+fn with_label(text: &str, client: &str, label: &str) -> Result<String, String> {
+    if document(text)?.contains_key("labels") {
+        return edit_labels(text, |labels| {
+            labels.insert(client, Item::Value(TomlValue::from(label)));
+        });
+    }
+    let entry = format!("{} = {}", Key::new(client), TomlValue::from(label));
+    let mut lines: Vec<&str> = text.lines().collect();
+    let example = lines
+        .iter()
+        .position(|line| *line == "#[labels]")
+        .filter(|at| {
+            lines[at + 1..]
+                .iter()
+                .all(|line| line.trim().is_empty() || line.starts_with('#'))
+        });
+    match example {
+        Some(at) => {
+            lines[at] = "[labels]";
+            lines.insert(at + 1, &entry);
+        }
+        None => {
+            if lines.last().is_some_and(|last| !last.trim().is_empty()) {
+                lines.push("");
+            }
+            lines.extend(["[labels]", &entry]);
+        }
+    }
+    Ok(lines.join("\n") + "\n")
 }
 
 fn set(
@@ -453,18 +571,41 @@ fn without(text: &str, name: &str) -> Result<String, String> {
 
 /// `text` with a setting it does not have yet: in place of the example's
 /// `#name = ...` where that is there, under the words that explain it, and
-/// otherwise at the end.
+/// otherwise at the end. The end is before the `[labels]` section, with the
+/// comment over it: what comes after its heading is in it.
 fn with_new_line(text: &str, name: &str, value: &str) -> String {
     let line = format!("{name} = {value}");
-    let example = text.lines().position(|line| {
+    let mut lines: Vec<&str> = text.lines().collect();
+    // The settings hold no lists of lists, so only a heading starts like this.
+    let section = lines
+        .iter()
+        .position(|line| line.trim_start().starts_with('['));
+    let settings = &lines[..section.unwrap_or(lines.len())];
+    let example = settings.iter().position(|line| {
         line.strip_prefix('#')
             .and_then(|rest| rest.trim_start().strip_prefix(name))
             .is_some_and(|rest| rest.trim_start().starts_with('='))
     });
-    let mut lines: Vec<&str> = text.lines().collect();
-    match example {
-        Some(at) => lines[at] = &line,
-        None => lines.push(&line),
+    match (example, section) {
+        (Some(at), _) => lines[at] = &line,
+        (None, None) => lines.push(&line),
+        (None, Some(_)) => {
+            let last = settings
+                .iter()
+                .rposition(|line| !line.trim_start().starts_with('#'))
+                .map_or(0, |at| at + 1);
+            let kept = lines[..last]
+                .iter()
+                .rposition(|line| !line.trim().is_empty())
+                .map_or(0, |at| at + 1);
+            lines.insert(kept, &line);
+            if lines
+                .get(kept + 1)
+                .is_some_and(|next| !next.trim().is_empty())
+            {
+                lines.insert(kept + 1, "");
+            }
+        }
     }
     lines.join("\n") + "\n"
 }
@@ -677,6 +818,146 @@ pub(crate) mod tests {
         // and an allow of 8 would run out in between.
         assert_eq!(effective.gate.open_ttl, 60);
         assert_eq!(load(&dir).unwrap().effective().gate.open_ttl, 8);
+    }
+
+    fn label(store: &mut Store, client: &str, label: Option<&str>) -> Result<(), String> {
+        let list = match client.parse::<IpAddr>() {
+            Ok(_) => List::Sources,
+            Err(_) => List::Users,
+        };
+        make(
+            store,
+            Change::Label(list, client.to_string(), label.map(str::to_string)),
+        )
+    }
+
+    fn labels(store: &Store) -> Vec<(String, String)> {
+        store.view().labels.unwrap().into_iter().collect()
+    }
+
+    #[test]
+    fn a_label_is_written_changed_and_taken_off() {
+        let dir = RunDir::new();
+        let file = "sources = [\"192.0.2.10\", \"2001:db8::10\"]\nusers = [\"ci-runner\"]\n";
+        let mut store = store(&dir, file);
+        let gate = store.effective().gate;
+        label(&mut store, "192.0.2.10", Some(" Kitchen \"laptop\" ")).unwrap();
+        label(&mut store, "ci-runner", Some("CI")).unwrap();
+        assert_eq!(
+            text(&dir),
+            format!(
+                "{file}\n[labels]\n\"192.0.2.10\" = 'Kitchen \"laptop\"'\nci-runner = \"CI\"\n"
+            )
+        );
+        // Typed by hand, with another spelling of the address and a comment.
+        std::fs::write(
+            dir.0.join("desk-gate.toml"),
+            format!("{file}\n[labels]\n\"2001:DB8:0::10\" = \"NAS\" # upstairs\n\"192.0.2.99\" = \"nobody\"\n"),
+        )
+        .unwrap();
+        label(&mut store, "2001:db8::10", Some("Backup")).unwrap();
+        assert!(
+            text(&dir).contains("\"2001:DB8:0::10\" = \"Backup\" # upstairs\n"),
+            "{}",
+            text(&dir)
+        );
+        let backup = ("2001:db8::10".to_string(), "Backup".to_string());
+        assert_eq!(labels(&store), std::slice::from_ref(&backup));
+        assert_eq!(labels(&load(&dir).unwrap()), [backup]);
+        let written = text(&dir);
+        label(&mut store, "2001:db8::10", Some("Backup")).unwrap();
+        assert_eq!(text(&dir), written);
+        label(&mut store, "2001:db8::10", None).unwrap();
+        label(&mut store, "2001:db8::10", None).unwrap();
+        assert_eq!(labels(&store), []);
+        assert!(text(&dir).contains("192.0.2.99"));
+        // None of it is the firewall's business.
+        assert_eq!(store.effective().gate, gate);
+    }
+
+    #[test]
+    fn a_label_goes_with_its_client() {
+        let dir = RunDir::new();
+        let mut store = store(
+            &dir,
+            "sources = [\"192.0.2.10\"]\nlabels = { \"192.0.2.10\" = \"NAS\", \"ci-runner\" = \"CI\" }\n",
+        );
+        assert_eq!(labels(&store).len(), 1);
+        remove(&mut store, List::Sources, "192.0.2.10").unwrap();
+        add(&mut store, List::Sources, "192.0.2.10").unwrap();
+        assert_eq!(labels(&store), []);
+        assert!(text(&dir).contains("CI"), "{}", text(&dir));
+    }
+
+    /// A setting written after the heading would be a label.
+    #[test]
+    fn a_new_setting_stays_out_of_the_labels() {
+        for (file, after) in [
+            (
+                "sources = [\"192.0.2.10\"]\n\n# Who is who.\n[labels]\n\"192.0.2.10\" = \"NAS\"\n",
+                "sources = [\"192.0.2.10\"]\ndrain_seconds = 5\n\n# Who is who.\n[labels]\n\"192.0.2.10\" = \"NAS\"\n",
+            ),
+            (
+                "sources = [\"192.0.2.10\"]\n[labels]\n\"192.0.2.10\" = \"NAS\"\n#drain_seconds = 120\n",
+                "sources = [\"192.0.2.10\"]\ndrain_seconds = 5\n\n[labels]\n\"192.0.2.10\" = \"NAS\"\n#drain_seconds = 120\n",
+            ),
+            (
+                "[labels]\nci-runner = \"CI\"\n",
+                "drain_seconds = 5\n\n[labels]\nci-runner = \"CI\"\n",
+            ),
+        ] {
+            let dir = RunDir::new();
+            let mut store = store(&dir, file);
+            make(&mut store, Change::Set(Number::DrainSeconds, Some(5))).unwrap();
+            assert_eq!(text(&dir), after);
+            assert_eq!(load(&dir).unwrap().view().drain_seconds.value, 5);
+            add(&mut store, List::Users, "ci-runner").unwrap();
+            assert_eq!(load(&dir).unwrap().view().users, ["ci-runner"]);
+        }
+    }
+
+    #[test]
+    fn the_examples_take_a_label_where_they_explain_it() {
+        for example in [
+            include_str!("../desk-gate.toml.example"),
+            include_str!("../packaging/windows/desk-gate.toml.example"),
+        ] {
+            let dir = RunDir::new();
+            let mut store = store(&dir, example);
+            add(&mut store, List::Sources, "192.0.2.20").unwrap();
+            label(&mut store, "192.0.2.20", Some("NAS")).unwrap();
+            make(&mut store, Change::Set(Number::DrainSeconds, Some(5))).unwrap();
+            assert_eq!(
+                text(&dir),
+                example
+                    .replace("#sources = []", "sources = [\"192.0.2.20\"]")
+                    .replace("#drain_seconds = 120", "drain_seconds = 5")
+                    .replace("#[labels]", "[labels]\n\"192.0.2.20\" = \"NAS\"")
+            );
+            assert_eq!(labels(&load(&dir).unwrap()).len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_label_that_makes_no_sense_is_refused() {
+        let dir = RunDir::new();
+        let file = "sources = [\"192.0.2.10\"]\n";
+        let mut store = store(&dir, file);
+        for bad in ["", "  ", "two\nlines", "\u{1b}[31mred", &"x".repeat(65)] {
+            assert!(
+                label(&mut store, "192.0.2.10", Some(bad)).is_err(),
+                "{bad:?}"
+            );
+        }
+        assert!(label(&mut store, "192.0.2.11", Some("NAS")).is_err());
+        assert!(label(&mut store, "ci-runner", Some("CI")).is_err());
+        let port = Change::Label(List::Ports, "11434".to_string(), Some("x".to_string()));
+        assert!(make(&mut store, port).is_err());
+        assert_eq!(text(&dir), file);
+        let error = Config::parse("[labels]\nx = \"a\\tb\"\n").unwrap_err();
+        assert!(error.0.contains("labels: \"x\""), "{error}");
+        // A setting typed under the heading is an error, and not dropped.
+        assert!(Config::parse("[labels]\nidle_minutes = 5\n").is_err());
     }
 
     #[test]

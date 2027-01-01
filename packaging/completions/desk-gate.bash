@@ -22,7 +22,7 @@ _desk_gate() {
             ;;
         config)
             case "$COMP_CWORD:$prev" in
-                2:*) mapfile -t COMPREPLY < <(compgen -W "get add remove set --json --help" -- "$cur") ;;
+                2:*) mapfile -t COMPREPLY < <(compgen -W "get add remove label unlabel set --json --help" -- "$cur") ;;
                 3:add | 3:remove) mapfile -t COMPREPLY < <(compgen -W "$lists" -- "$cur") ;;
                 3:set) mapfile -t COMPREPLY < <(compgen -W "$numbers" -- "$cur") ;;
                 3:get) mapfile -t COMPREPLY < <(compgen -W "$lists $numbers --json" -- "$cur") ;;

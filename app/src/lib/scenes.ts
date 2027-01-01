@@ -114,6 +114,7 @@ export const SETTINGS: DaemonSettings = {
   users: ["ci-runner"],
   gates_users: true,
   ports: ["11434"],
+  labels: { "192.0.2.10": "Build box" },
   idle_minutes: { value: 10, default: 10 },
   drain_seconds: { value: 60, default: 120 },
   min_mem_available_mib: { value: 8192, default: 8192 },

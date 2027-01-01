@@ -41,7 +41,7 @@ _desk-gate() {
             lists=(sources users ports)
             numbers=(idle_minutes drain_seconds min_mem_available_mib gpu_reset_cooldown_minutes)
             if (( CURRENT == 3 )); then
-                compadd -- get add remove set --json --help
+                compadd -- get add remove label unlabel set --json --help
             elif (( CURRENT == 4 )); then
                 case "${words[3]}" in
                     add | remove) compadd -- $lists ;;

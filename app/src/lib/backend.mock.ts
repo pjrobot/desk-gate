@@ -81,6 +81,10 @@ async function changeSettings(change: SettingsChange): Promise<SettingsAnswer> {
     const { setting, value } = change;
     const held = settings[setting];
     settings = { ...settings, [setting]: { ...held, value: value ?? held.default } };
+  } else if (change.change === "label") {
+    const { [change.value]: _, ...labels } = settings.labels ?? {};
+    if (change.label !== null) labels[change.value] = change.label;
+    settings = { ...settings, labels };
   } else {
     const { list, value } = change;
     const others = settings[list].filter((entry) => entry !== value);

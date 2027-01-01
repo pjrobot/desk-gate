@@ -3,6 +3,7 @@
 //! One Unix socket, one JSON object per line each way. The daemon identifies
 //! the peer itself (`SO_PEERCRED`); nothing in a request says who is asking.
 
+use std::collections::BTreeMap;
 use std::net::IpAddr;
 
 use serde::{Deserialize, Serialize};
@@ -41,6 +42,14 @@ pub enum Request {
     Add { list: List, value: String },
     /// Take one out again.
     Remove { list: List, value: String },
+    /// Call a gated client something; without `label`, only by its address or
+    /// name again.
+    Label {
+        list: List,
+        value: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+    },
     /// Change a number; without `value`, back to the default.
     Set {
         setting: Number,
@@ -111,6 +120,10 @@ pub struct Settings {
     /// Whether `users` are gated here, or only kept from overriding the gate.
     pub gates_users: bool,
     pub ports: Vec<String>,
+    /// What the gated clients are called, by their entry in `sources` or
+    /// `users`. A daemon without labels (0.2.3 and before) leaves it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub labels: Option<BTreeMap<String, String>>,
     pub idle_minutes: Value,
     pub drain_seconds: Value,
     pub min_mem_available_mib: Value,
@@ -123,6 +136,14 @@ impl Settings {
             List::Sources => &self.sources,
             List::Users => &self.users,
             List::Ports => &self.ports,
+        }
+    }
+
+    /// `client` with its label, if it has one: `Kitchen laptop (192.0.2.10)`.
+    pub fn called(&self, client: &str) -> String {
+        match self.labels.as_ref().and_then(|labels| labels.get(client)) {
+            Some(label) => format!("{label} ({client})"),
+            None => client.to_string(),
         }
     }
 

@@ -48,3 +48,9 @@
 # (verdict, how long it has held, open connections). 0 turns the heartbeat
 # off. The log is C:\ProgramData\desk-gate\desk-gate.log.
 #heartbeat_minutes = 60
+
+# What you call the clients above, by address or user name. It is shown beside
+# them in the tray app and by `desk-gate check`, and changes nothing else. Keep
+# this section last: a setting after its heading would be taken for a label.
+#[labels]
+#"192.0.2.10" = "Kitchen laptop"

@@ -46,7 +46,8 @@ starts at login only once you turn the setting on.
 a user on this one, and takes one out. It offers some: whoever has a connection open to a
 gated port now, the machines this one has lately talked to (over IPv4), and this machine's
 accounts. To show their names it asks your name server about those addresses, each time the
-page is opened. Settings has the gated ports, how long counts as idle,
+page is opened. The pencil beside a client gives it a label, such as "Kitchen laptop", which starts
+out as the machine's name where the network knows one. Settings has the gated ports, how long counts as idle,
 how long open connections get to finish, the memory to keep free and the wait after a GPU
 reset. The gated ports page also offers the ports in use on this machine that a known service
 usually has, such as 8188 for ComfyUI. It goes by the number alone and other programs use some

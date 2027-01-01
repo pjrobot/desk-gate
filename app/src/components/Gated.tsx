@@ -3,6 +3,7 @@ import type { Gated as GatedClients } from "@/lib/describe.ts";
 import type { ClientCandidates, DaemonSettings, Names } from "@/lib/protocol.ts";
 import { clientsIn, suggestedClients, typedClient } from "@/lib/settings.ts";
 import { EditableList, type OnChange } from "./EditableList.tsx";
+import { Label } from "./Label.tsx";
 
 /** What a gated name is, drawn and said: a machine's address or an account on this one. */
 const KIND = {
@@ -77,13 +78,18 @@ export function Gated({
         read={typedClient}
         suggestions={suggestedClients(settings, candidates, names)}
         before={(entry) => <Kind kind={entry.list === "users" ? "user" : "address"} />}
-        after={(entry) =>
-          entry.list === "users" && !settings.gates_users ? (
-            <span className="shrink-0 text-muted">Not gated</span>
-          ) : (
-            <Verdict allowed={allowed} />
-          )
-        }
+        after={(entry) => (
+          <>
+            {entry.list === "users" && !settings.gates_users ? (
+              <span className="shrink-0 text-muted">Not gated</span>
+            ) : (
+              <Verdict allowed={allowed} />
+            )}
+            {settings.labels && (
+              <Label entry={entry} name={names[entry.value]} busy={busy} onChange={onChange} />
+            )}
+          </>
+        )}
         onChange={onChange}
       />
     );
