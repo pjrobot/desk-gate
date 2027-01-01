@@ -76,7 +76,7 @@ impl ksni::Tray for Item {
     }
 
     /// A left click on the icon.
-    fn activate(&mut self, _x: i32, _y: i32) {
+    fn activate(&mut self, _x: i32, _y: i32, _token: Option<String>) {
         crate::window::show(&self.app);
     }
 
@@ -95,7 +95,7 @@ impl ksni::Tray for Item {
                 Entry::Choice { id, label, enabled } => StandardItem {
                     label: label.to_string(),
                     enabled,
-                    activate: Box::new(move |item: &mut Item| dispatch(&item.app, id)),
+                    activate: Box::new(move |item: &mut Item, _token| dispatch(&item.app, id)),
                     ..Default::default()
                 }
                 .into(),
